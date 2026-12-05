@@ -136,7 +136,7 @@ export default async function RootPage() {
               >
                 <h2
                   id={`${section.anchor}-title`}
-                  className="mb-2 text-base font-semibold text-slate-800 sm:text-lg"
+                  className="mb-2 text-sm font-semibold text-slate-800 sm:text-base"
                 >
                   {section.name}
                 </h2>
