@@ -266,7 +266,7 @@ export default function ProductionLineHero({ dbData, alt, priority = false }: Pr
                 onMouseLeave={closeSoon}
                 className={`${DESKTOP_PANEL} ${
                   panelLeft ? "right-full mr-1" : "left-full ml-1"
-                } ${panelBottom ? "bottom-0" : "top-0"} absolute z-30 gap-1 ${
+                } ${panelBottom ? "bottom-0" : "top-0"} absolute z-30 ${
                   panelBottom ? "items-end" : "items-start"
                 } ${panelLeft ? "flex-row-reverse" : ""}`}
                 style={{ fontFamily: "Arial, Helvetica, sans-serif" }}
@@ -280,7 +280,17 @@ export default function ProductionLineHero({ dbData, alt, priority = false }: Pr
                   nodes.length === 0 ? null : (
                     <div
                       key={depth}
-                      className="w-max shrink-0 overflow-y-auto rounded-md border border-slate-200 bg-white/90 py-0.5 shadow-lg backdrop-blur-sm"
+                      className={`w-max shrink-0 overflow-y-auto border border-slate-200 bg-white/90 py-0.5 backdrop-blur-sm ${
+                        depth === 0 ? "" : panelLeft ? "-mr-px" : "-ml-px"
+                      } ${
+                        panelLeft
+                          ? depth === 0
+                            ? "rounded-r-md"
+                            : "rounded-l-md"
+                          : depth === 0
+                            ? "rounded-l-md"
+                            : "rounded-r-md"
+                      }`}
                       style={{
                         minWidth: COL_MIN_W,
                         maxWidth: COL_MAX_W,
@@ -347,12 +357,14 @@ export default function ProductionLineHero({ dbData, alt, priority = false }: Pr
                     每级各自成卡片，背景只包住本级实际选项，空级不渲染；
                     底部抽屉锚定屏幕下缘，各列统一底边对齐 */}
                 <div className="max-h-[64dvh] overflow-x-auto">
-                  <div className="flex w-max items-end gap-1 p-1">
+                  <div className="flex w-max items-end p-1">
                     {drawerColumns.map((nodes, depth) =>
                       nodes.length === 0 ? null : (
                         <div
                           key={depth}
-                          className="max-h-[60dvh] w-max shrink-0 overflow-y-auto rounded-md border border-slate-200 bg-white/90 shadow-lg backdrop-blur-sm"
+                          className={`max-h-[60dvh] w-max shrink-0 overflow-y-auto border border-slate-200 bg-white/90 backdrop-blur-sm ${
+                            depth === 0 ? "" : "-ml-px"
+                          } ${depth === 0 ? "rounded-l-md" : "rounded-r-md"}`}
                           style={{ minWidth: COL_MIN_W, maxWidth: COL_MAX_W }}
                         >
                         {nodes.map((node) => {

@@ -107,7 +107,7 @@ export default async function RootPage() {
               <MarkdownBody
                 content={homepage.value}
                 validAnchors={sectionAnchors}
-                className="text-base"
+                className="text-sm"
               />
               {!hasCustomNav && (
                 <nav aria-label="Homepage sections" className="mt-4 border-t border-slate-200 pt-3">
@@ -136,7 +136,7 @@ export default async function RootPage() {
               >
                 <h2
                   id={`${section.anchor}-title`}
-                  className="mb-2 text-xs font-semibold text-slate-800 sm:text-sm"
+                  className="mb-2 text-sm font-semibold text-slate-800 sm:text-base"
                 >
                   {section.name}
                 </h2>
