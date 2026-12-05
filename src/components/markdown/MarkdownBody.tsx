@@ -16,6 +16,7 @@ import rehypeSlug from "rehype-slug";
 export function MarkdownBody({
   content,
   validAnchors,
+  className = "text-[13px]",
 }: {
   content: string;
   /**
@@ -23,9 +24,11 @@ export function MarkdownBody({
    * 用于首页：删除板块后自动清理无效锚链接，避免死链。
    */
   validAnchors?: string[];
+  /** 基础字号覆盖（默认 13px）。首页简介卡片需要比正文略大时传入。 */
+  className?: string;
 }) {
   return (
-    <div className="text-[13px] text-slate-600">
+    <div className={`${className} text-slate-600`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeSanitize, rehypeSlug]}

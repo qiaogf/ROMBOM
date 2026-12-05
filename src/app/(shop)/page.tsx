@@ -104,7 +104,11 @@ export default async function RootPage() {
 
             {/* 静态业务介绍 + 页内锚导航（服务端渲染，运营可在 Admin → Content → Homepage 维护） */}
             <div className="mb-6 rounded border border-slate-200 bg-white px-4 py-4 sm:px-6">
-              <MarkdownBody content={homepage.value} validAnchors={sectionAnchors} />
+              <MarkdownBody
+                content={homepage.value}
+                validAnchors={sectionAnchors}
+                className="text-base"
+              />
               {!hasCustomNav && (
                 <nav aria-label="Homepage sections" className="mt-4 border-t border-slate-200 pt-3">
                   <ul className="flex flex-wrap gap-2">
@@ -132,7 +136,7 @@ export default async function RootPage() {
               >
                 <h2
                   id={`${section.anchor}-title`}
-                  className="mb-2 text-lg font-semibold text-slate-800 sm:text-xl"
+                  className="mb-2 text-base font-semibold text-slate-800 sm:text-lg"
                 >
                   {section.name}
                 </h2>

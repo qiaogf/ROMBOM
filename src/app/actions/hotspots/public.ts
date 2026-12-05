@@ -18,6 +18,7 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/../prisma/generated/client";
 import { buildSectionAnchors } from "@/lib/section-anchor";
+import { unstable_cache } from "next/cache";
 
 export interface PublicRect {
   x: number; y: number; w: number; h: number;
@@ -255,8 +256,20 @@ function buildGroups(
  * 前台主页：所有已上线图片，按上传先后顺序从上往下排列。
  * 每块生成稳定锚点 section-<slug(名称)>，与页内导航一一对应。
  * 全程 5 条查询：图片 → 全部热点 → 并集型号 → 品牌/系列名称，之后纯内存建树。
+ *
+ * 结果进 Data Cache（tag=hero-hotspots，1h 兜底）；后台任一热点/图片变更时
+ * revalidateTag("hero-hotspots") 立即失效，保证运营改动即时生效。
+ * 缓存的意义：跨境库单次查询 0.5~1.5s，不缓存时首页 TTFB 约 3.4s，
+ * 而图片路径又依赖这批数据，导致「文字先出现、图片明显滞后」。
  */
 export async function getHeroHotspotSections(): Promise<PublicHeroSection[]> {
+  return unstable_cache(buildHeroHotspotSections, ["hero-hotspot-sections"], {
+    tags: ["hero-hotspots"],
+    revalidate: 3600,
+  })();
+}
+
+async function buildHeroHotspotSections(): Promise<PublicHeroSection[]> {
   const images = await prisma.hotspotImage.findMany({
     where: { isActive: true },
     orderBy: { createdAt: "asc" },

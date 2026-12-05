@@ -3,6 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { getAdminSession } from "@/lib/auth-admin";
 import { buildSectionAnchors } from "@/lib/section-anchor";
+import { revalidateTag } from "next/cache";
 import { writeFile, mkdir, unlink } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
@@ -62,6 +63,12 @@ export interface AdminActionResult<T = unknown> {
 async function guardAdmin(): Promise<void> {
   const session = await getAdminSession();
   if (!session) throw new Error("Unauthorized");
+}
+
+/** 前台首页热点数据缓存 tag（见 hotspots/public.ts）—— 任一变更后立即失效 */
+const HERO_HOTSPOTS_TAG = "hero-hotspots";
+function invalidateHeroHotspots(): void {
+  revalidateTag(HERO_HOTSPOTS_TAG, { expire: 0 });
 }
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
@@ -302,6 +309,7 @@ export async function uploadImage(
         height: 0,
       },
     });
+    invalidateHeroHotspots();
     return { ok: true, data: row };
   } catch (e) {
     return { ok: false, message: (e as Error).message };
@@ -317,6 +325,7 @@ export async function updateImageDimensions(
       where: { imageId },
       data: { width, height },
     });
+    invalidateHeroHotspots();
     return { ok: true, data: row };
   } catch (e) {
     return { ok: false, message: (e as Error).message };
@@ -331,6 +340,7 @@ export async function setImageActive(
   try {
     await guardAdmin();
     await prisma.hotspotImage.update({ where: { imageId }, data: { isActive } });
+    invalidateHeroHotspots();
     return { ok: true };
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : "Failed to update status" };
@@ -349,6 +359,7 @@ export async function deleteImage(imageId: string): Promise<AdminActionResult> {
     }
 
     await prisma.hotspotImage.delete({ where: { imageId } });
+    invalidateHeroHotspots();
     return { ok: true };
   } catch (e) {
     return { ok: false, message: (e as Error).message };
@@ -402,6 +413,7 @@ export async function createHotspot(
       },
     });
     await replaceSelections(created.hotspotId, selection);
+    invalidateHeroHotspots();
 
     return {
       ok: true,
@@ -456,6 +468,7 @@ export async function updateHotspot(
       },
     });
     await replaceSelections(input.hotspotId, selection);
+    invalidateHeroHotspots();
 
     return {
       ok: true,
@@ -484,6 +497,7 @@ export async function deleteHotspot(hotspotId: string): Promise<AdminActionResul
       where: { hotspotId },
       data: { isActive: false },
     });
+    invalidateHeroHotspots();
     return { ok: true };
   } catch (e) {
     return { ok: false, message: (e as Error).message };
