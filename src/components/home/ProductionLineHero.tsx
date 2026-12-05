@@ -266,27 +266,21 @@ export default function ProductionLineHero({ dbData, alt, priority = false }: Pr
                 onMouseLeave={closeSoon}
                 className={`${DESKTOP_PANEL} ${
                   panelLeft ? "right-full mr-1" : "left-full ml-1"
-                } ${panelBottom ? "bottom-0" : "top-0"} absolute z-30 overflow-hidden rounded-md border border-slate-200 bg-white/85 shadow-xl backdrop-blur-sm`}
+                } ${panelBottom ? "bottom-0" : "top-0"} absolute z-30 gap-1 ${
+                  panelBottom ? "items-end" : "items-start"
+                } ${panelLeft ? "flex-row-reverse" : ""}`}
                 style={{ fontFamily: "Arial, Helvetica, sans-serif" }}
               >
-                {/* 各列保持自然高度：面板向下展开时上对齐、向上展开时下对齐，
-                    上级列不再随下级列的高度拉伸跳跃。
-                    向左展开时 row-reverse：父列贴近热点，子列逐级向左排开 */}
-                <div
-                  className={`flex ${panelBottom ? "items-end" : "items-start"} ${
-                    panelLeft ? "flex-row-reverse" : ""
-                  }`}
-                >
-                  {columns.map((nodes, depth) => (
+                {/* 每级各自成卡片：背景与边框只包住本级实际选项，
+                    选项少的一级不会留出空白底；空级不渲染。
+                    各列保持自然高度：面板向下展开时上对齐、向上展开时下对齐，
+                    上级列不随下级列高度拉伸；向左展开时 row-reverse，父列贴近热点。
+                    左展开时边框只画在间隔一侧，避免两列并排出现双线 */}
+                {columns.map((nodes, depth) =>
+                  nodes.length === 0 ? null : (
                     <div
                       key={depth}
-                      className={`w-max shrink-0 overflow-y-auto py-0.5 ${
-                        depth > 0
-                          ? panelLeft
-                            ? "border-r border-slate-200"
-                            : "border-l border-slate-200"
-                          : ""
-                      }`}
+                      className="w-max shrink-0 overflow-y-auto rounded-md border border-slate-200 bg-white/90 py-0.5 shadow-lg backdrop-blur-sm"
                       style={{
                         minWidth: COL_MIN_W,
                         maxWidth: COL_MAX_W,
@@ -323,8 +317,8 @@ export default function ProductionLineHero({ dbData, alt, priority = false }: Pr
                         );
                       })}
                     </div>
-                  ))}
-                </div>
+                  ),
+                )}
               </div>
             ) : null}
           </div>
@@ -344,23 +338,23 @@ export default function ProductionLineHero({ dbData, alt, priority = false }: Pr
                 aria-modal="true"
                 aria-label={drawerGroup.label}
                 onClick={(e) => e.stopPropagation()}
-                className="max-h-[82dvh] w-full overflow-hidden rounded-t-2xl bg-white/90 shadow-2xl backdrop-blur-sm"
+                className="max-h-[82dvh] w-max max-w-full overflow-hidden"
                 style={{ fontFamily: "Arial, Helvetica, sans-serif" }}
               >
                 {/* 无顶部栏/返回/关闭按钮：点非菜单区域（透明遮罩）即关闭，与桌面 hover 离开关闭一致 */}
 
                 {/* 各列从左往右逐级展开，列宽自适应字符、不占满行；
+                    每级各自成卡片，背景只包住本级实际选项，空级不渲染；
                     底部抽屉锚定屏幕下缘，各列统一底边对齐 */}
-                <div className="max-h-[64dvh] overflow-x-auto py-1">
-                  <div className="flex w-max items-end">
-                    {drawerColumns.map((nodes, depth) => (
-                      <div
-                        key={depth}
-                        className={`max-h-[60dvh] w-max shrink-0 overflow-y-auto ${
-                          depth > 0 ? "border-l border-slate-200" : ""
-                        }`}
-                        style={{ minWidth: COL_MIN_W, maxWidth: COL_MAX_W }}
-                      >
+                <div className="max-h-[64dvh] overflow-x-auto">
+                  <div className="flex w-max items-end gap-1 p-1">
+                    {drawerColumns.map((nodes, depth) =>
+                      nodes.length === 0 ? null : (
+                        <div
+                          key={depth}
+                          className="max-h-[60dvh] w-max shrink-0 overflow-y-auto rounded-md border border-slate-200 bg-white/90 shadow-lg backdrop-blur-sm"
+                          style={{ minWidth: COL_MIN_W, maxWidth: COL_MAX_W }}
+                        >
                         {nodes.map((node) => {
                           const isLeaf = node.kind === "model";
                           // 售价为 0 的型号：灰底 + 禁止点击（询价），不再显示 Inquiry 字样
@@ -394,8 +388,9 @@ export default function ProductionLineHero({ dbData, alt, priority = false }: Pr
                             </button>
                           );
                         })}
-                      </div>
-                    ))}
+                        </div>
+                      ),
+                    )}
                   </div>
                 </div>
               </div>
