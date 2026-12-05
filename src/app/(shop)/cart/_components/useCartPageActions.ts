@@ -15,7 +15,12 @@ import {
 import { createOrderFromCart } from "@/app/actions/orderActions";
 import { toCartItemDisplayList, computeCartTotals } from "@/lib/cart-display";
 import { useCart } from "@/components/cart/CartProvider";
-import type { CartWithItems } from "@/app/actions/cartActions";
+import type { CartModelMatch, CartWithItems } from "@/app/actions/cartActions";
+
+export interface QuickAddResult {
+  added: number;
+  failed: Array<{ input: string; message: string }>;
+}
 
 export interface CartPageActions {
   cartState: CartWithItems | null;
@@ -32,6 +37,7 @@ export interface CartPageActions {
   handleRemoveItem: (itemId: string) => Promise<void>;
   handleClearCart: () => Promise<void>;
   handleSubmitOrder: () => Promise<void>;
+  addMatchedModels: (matches: CartModelMatch[]) => Promise<QuickAddResult>;
   /** 游客：记录"提交订单"意图并打开登录弹窗 */
   startSubmitFlow: () => void;
   commitQty: (itemId: string, raw: string, current: number) => void;
@@ -48,7 +54,14 @@ export function useCartPageActions(cart: CartWithItems | null): CartPageActions 
   const [isSubmitting, setIsSubmitting] = useState(false);
   /** 游客点击 Submit Order 的意图标记：登录成功后自动创建订单并进 checkout */
   const pendingSubmitRef = useRef(false);
-  const { rehydrate, isLoggedIn, guestUpdateQty, guestRemove, mergeGuestCartOnLogin } = useCart();
+  const {
+    rehydrate,
+    isLoggedIn,
+    guestUpdateQty,
+    guestRemove,
+    mergeGuestCartOnLogin,
+    addToCartByModelPrice,
+  } = useCart();
   const router = useRouter();
 
   // 登录/登出触发 router.refresh() 后，服务端 cart props 更新 → 同步本地状态；
@@ -148,6 +161,32 @@ export function useCartPageActions(cart: CartWithItems | null): CartPageActions 
     }
   };
 
+  const addMatchedModels = async (matches: CartModelMatch[]): Promise<QuickAddResult> => {
+    setError("");
+    const result: QuickAddResult = { added: 0, failed: [] };
+    for (const match of matches) {
+      const quantity = match.quantity ?? Math.max(1, match.moq);
+      if (quantity < Math.max(1, match.moq)) {
+        result.failed.push({
+          input: match.input,
+          message: `Minimum order quantity is ${Math.max(1, match.moq)}`,
+        });
+        continue;
+      }
+      const added = await addToCartByModelPrice(match.modelPriceId, quantity);
+      if (added.ok) {
+        result.added++;
+        if (added.cart) setCartState(added.cart);
+      } else {
+        result.failed.push({
+          input: match.input,
+          message: added.error || "Failed to add to cart",
+        });
+      }
+    }
+    return result;
+  };
+
   /** 从购物车创建订单（状态 ordered），成功后跳转 checkout */
   const handleSubmitOrder = async () => {
     if (isSubmitting) return;
@@ -177,9 +216,9 @@ export function useCartPageActions(cart: CartWithItems | null): CartPageActions 
   /** 数量输入框失焦 / 回车提交 */
   const commitQty = (itemId: string, raw: string, current: number) => {
     const q = Number.parseInt(raw, 10);
-    if (!Number.isFinite(q) || q < 1 || String(q) !== raw.trim()) {
+    if (!Number.isFinite(q) || q < 1 || q > 9999 || String(q) !== raw.trim()) {
       setQtyInputs((m) => ({ ...m, [itemId]: String(current) }));
-      setError("Quantity must be a positive whole number.");
+      setError("Quantity must be a whole number between 1 and 9999.");
       return;
     }
     if (q === current) {
@@ -223,6 +262,7 @@ export function useCartPageActions(cart: CartWithItems | null): CartPageActions 
     handleRemoveItem,
     handleClearCart,
     handleSubmitOrder,
+    addMatchedModels,
     startSubmitFlow,
     commitQty,
     handleLoggedIn,

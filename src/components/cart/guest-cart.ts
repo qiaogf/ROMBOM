@@ -82,7 +82,7 @@ export function computeGuestSnapshot(items: GuestCartItem[]): {
 }
 
 /**
- * 本地合并加购：同 quoteId / modelPriceId 数量累加（上限 999），
+ * 本地合并加购：同 quoteId / modelPriceId 数量累加（上限 9999），
  * 返回合并后的完整数组（不落盘，由调用方 save）。
  */
 export function mergeGuestItem(
@@ -95,7 +95,7 @@ export function mergeGuestItem(
   const key = keyOf(incoming);
   const existing = items.find((it) => keyOf(it) === key);
   if (existing) {
-    const nextQty = Math.min(existing.quantity + incoming.quantity, 999);
+    const nextQty = Math.min(existing.quantity + incoming.quantity, 9999);
     return {
       items: items.map((it) => (keyOf(it) === key ? { ...it, quantity: nextQty } : it)),
       merged: true,

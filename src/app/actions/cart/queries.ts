@@ -5,8 +5,8 @@
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { withDbRetry } from "@/lib/db-retry";
-import type { CartWithItems, CartItemWithProduct } from "./types";
-import { serializeCartDecimals, resolveCartSelfOrder } from "./shared";
+import type { CartWithItems } from "./types";
+import { serializeCartDecimals } from "./shared";
 
 async function getCartWithItems(customerId: string): Promise<CartWithItems | null> {
   const cart = await prisma.cart.findFirst({
@@ -18,12 +18,12 @@ async function getCartWithItems(customerId: string): Promise<CartWithItems | nul
             include: { category: true },
           },
           supplierQuote: true,
-          modelPrice: { include: { importBatch: { select: { selfOrderAll: true } } } },
+          modelPrice: true,
         },
       },
     },
   });
-  if (cart) await resolveCartSelfOrder(cart.items as unknown as CartItemWithProduct[]);
+  // Self 标记只看型号行自身 selfOrder，不再回查批次/产品属性行
   return serializeCartDecimals(cart) as unknown as CartWithItems | null;
 }
 

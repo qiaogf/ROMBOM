@@ -350,7 +350,8 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
               condition: item.condition,
               leadTime: item.leadTime,
               selfOrder: item.selfOrder,
-              status: Number(item.sellPrice) > 0 ? "on_sale" : "off_sale",
+              // 产品表上线即上架：前端展示由价格表决定优先级，售价为 0 时展示「询价」并禁用加购
+              status: "on_sale",
               // 特殊类目（无系列）：属性行即线上展示行，直接标记为优胜
               isWinnerPrice: seriesCtx.seriesId === null,
               isWinnerLeadTime: seriesCtx.seriesId === null,
@@ -382,7 +383,8 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
               moq: item.moq,
               condition: item.condition,
               leadTime: item.leadTime,
-              status: Number(item.sellPrice) > 0 ? "on_sale" : "off_sale",
+              // 产品表上线即上架（同 create 分支：价格 0 由前端展示为询价）
+              status: "on_sale",
               selfOrder: item.selfOrder,
               importBatchId: batch.importBatchId,
               isWinnerPrice: seriesCtx.seriesId === null,

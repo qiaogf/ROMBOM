@@ -26,8 +26,8 @@ export interface CartActionResult {
 export interface CartItemWithProduct extends CartItem {
   product?: (Product & { category?: { categoryId: string; categoryName: string } | null }) | null;
   supplierQuote?: SupplierQuote | null;
-  /** 带所属导入批次的主开关，用于计算型号是否可自助下单 */
-  modelPrice?: (ModelPrice & { importBatch?: { selfOrderAll: boolean } | null }) | null;
+  /** 可自助下单（淡绿）只看型号行自身的 selfOrder，不再叠加批次/产品属性行开关 */
+  modelPrice?: ModelPrice | null;
 }
 
 export interface CartWithItems extends Cart {

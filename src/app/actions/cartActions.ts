@@ -8,3 +8,4 @@ export * from "./cart/add";
 export * from "./cart/update";
 export * from "./cart/remove";
 export * from "./cart/guest";
+export * from "./cart/quick-order";

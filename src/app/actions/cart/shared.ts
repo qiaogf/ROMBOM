@@ -4,9 +4,10 @@
 
 import { toCartItemDisplayList, computeCartTotals } from "@/lib/cart-display";
 import { prisma } from "@/lib/prisma";
-import type { CartItemWithProduct } from "./types";
+import type { Prisma } from "@/../prisma/generated/client";
+import type { CartActionResult, CartItemWithProduct, CartWithItems } from "./types";
 
-export const MAX_QUANTITY_PER_ITEM = 999;
+export const MAX_QUANTITY_PER_ITEM = 9999;
 export const MAX_CART_ITEMS = 100;
 
 export function validateItemId(itemId: string): boolean {
@@ -29,82 +30,6 @@ export function calcTotals(items: CartItemWithProduct[]): { totalQuantity: numbe
   return { totalQuantity: totalItems, totalAmount };
 }
 
-/**
- * 解析单个 ModelPrice 的 Self 生效值（淡绿 = 可自助下单）。
- * 购物车行可能来自价格文件，而 Self 开关设在产品文件：
- *   行级 selfOrder OR 行所属批次 selfOrderAll
- *   OR 同品类+型号的产品属性行（quoteKey 以 base| 开头）selfOrder
- *   OR 产品属性行所属批次 selfOrderAll。
- */
-export async function resolveSingleSelfOrder(
-  modelPriceId: string
-): Promise<boolean | null> {
-  const mp = await prisma.modelPrice.findUnique({
-    where: { modelPriceId },
-    select: {
-      selfOrder: true,
-      categoryId: true,
-      model: true,
-      importBatch: { select: { selfOrderAll: true } },
-    },
-  });
-  if (!mp) return null;
-  if (mp.selfOrder) return true;
-  if (mp.importBatch?.selfOrderAll) return true;
-
-  const base = await prisma.modelPrice.findFirst({
-    where: { quoteKey: { startsWith: "base|" }, categoryId: mp.categoryId, model: mp.model },
-    select: {
-      selfOrder: true,
-      importBatch: { select: { selfOrderAll: true } },
-    },
-  });
-  return !!(base?.selfOrder || base?.importBatch?.selfOrderAll);
-}
-
-/**
- * 解析购物车行的 Self 生效值（淡绿 = 可自助下单）。
- * 购物车行来自价格文件（price 批次），而 Self 开关设在产品文件（product_info 批次）：
- * 因此按「品类 + 型号」回查产品属性行（quoteKey 以 base| 开头），合并
- *   行级开关 OR 所属批次主开关 OR 产品属性行开关 OR 产品文件主开关。
- * 结果写回 item.modelPrice.selfOrder，供前端 toCartItemDisplay 直接使用。
- */
-export async function resolveCartSelfOrder(items: CartItemWithProduct[]): Promise<void> {
-  const targets = items
-    .map((it) => it.modelPrice)
-    .filter((mp): mp is NonNullable<CartItemWithProduct["modelPrice"]> => !!mp);
-  if (targets.length === 0) return;
-
-  const pairs = new Map<string, { categoryId: string; model: string }>();
-  for (const mp of targets) pairs.set(`${mp.categoryId}|${mp.model}`, { categoryId: mp.categoryId, model: mp.model });
-  if (pairs.size === 0) return;
-
-  const all = [...pairs.values()];
-  const baseRows = await prisma.modelPrice.findMany({
-    where: {
-      quoteKey: { startsWith: "base|" },
-      categoryId: { in: [...new Set(all.map((p) => p.categoryId))] },
-      model: { in: [...new Set(all.map((p) => p.model))] },
-    },
-    select: {
-      categoryId: true,
-      model: true,
-      selfOrder: true,
-      importBatch: { select: { selfOrderAll: true } },
-    },
-  });
-  const baseMap = new Map(baseRows.map((r) => [`${r.categoryId}|${r.model}`, r]));
-
-  for (const mp of targets) {
-    const base = baseMap.get(`${mp.categoryId}|${mp.model}`);
-    mp.selfOrder =
-      mp.selfOrder === true ||
-      mp.importBatch?.selfOrderAll === true ||
-      base?.selfOrder === true ||
-      base?.importBatch?.selfOrderAll === true;
-  }
-}
-
 /** 递归将 Prisma Decimal 转为 number，避免服务端→客户端序列化报错 */
 export function serializeCartDecimals<T>(obj: T): T {
   if (obj === null || obj === undefined) return obj;
@@ -124,4 +49,90 @@ export function serializeCartDecimals<T>(obj: T): T {
     return result as T;
   }
   return obj;
+}
+
+/** 事务内重读购物车（含条目关系）—— add / update / remove 共用同一张 include 图 */
+export async function reloadCartInTx(
+  tx: Prisma.TransactionClient,
+  customerId: string
+): Promise<CartWithItems | null> {
+  return (await tx.cart.findFirst({
+    where: { customerId },
+    include: {
+      items: {
+        include: {
+          product: { include: { category: true } },
+          supplierQuote: true,
+          modelPrice: true,
+        },
+      },
+    },
+  })) as unknown as CartWithItems | null;
+}
+
+/** 加购目标：旧业务（报价行）走 productId + quoteId，新业务（型号行）只走 modelPriceId */
+export type CartAddTarget =
+  | { productId: string; quoteId: string }
+  | { modelPriceId: string };
+
+/**
+ * 事务内完成加购：建车 → 同条目合并数量 / 新条目插入 → 重读整车。
+ * 两条加购路径（SupplierQuote / ModelPrice）的合并与上限校验共用这一份实现，
+ * 只在调用前做各自的入参与业务校验。
+ */
+export async function addItemToCart(
+  customerId: string,
+  target: CartAddTarget,
+  quantity: number
+): Promise<CartActionResult> {
+  return (await prisma.$transaction(async (tx) => {
+    let cart = await tx.cart.findFirst({ where: { customerId } });
+    if (!cart) {
+      cart = await tx.cart.create({ data: { customerId } });
+    }
+
+    const existingItem =
+      "quoteId" in target
+        ? await tx.cartItem.findUnique({
+            where: { cartId_quoteId: { cartId: cart.cartId, quoteId: target.quoteId } },
+          })
+        : await tx.cartItem.findUnique({
+            where: { cartId_modelPriceId: { cartId: cart.cartId, modelPriceId: target.modelPriceId } },
+          });
+
+    if (existingItem) {
+      const newQuantity = existingItem.quantity + quantity;
+      if (newQuantity > MAX_QUANTITY_PER_ITEM) {
+        return { success: false, message: `Maximum quantity per item is ${MAX_QUANTITY_PER_ITEM}` };
+      }
+
+      await tx.cartItem.update({
+        where: { itemId: existingItem.itemId },
+        data: { quantity: newQuantity },
+      });
+    } else {
+      const itemCount = await tx.cartItem.count({ where: { cartId: cart.cartId } });
+      if (itemCount >= MAX_CART_ITEMS) {
+        return { success: false, message: `Cart is full (maximum ${MAX_CART_ITEMS} items)` };
+      }
+
+      await tx.cartItem.create({
+        data:
+          "quoteId" in target
+            ? { cartId: cart.cartId, quoteId: target.quoteId, productId: target.productId, quantity }
+            : { cartId: cart.cartId, modelPriceId: target.modelPriceId, quantity },
+      });
+    }
+
+    const updatedCart = (await reloadCartInTx(tx, customerId))!;
+    const { totalQuantity, totalAmount } = calcTotals(updatedCart.items);
+
+    return {
+      success: true,
+      message: `Added ${quantity} item(s) to cart`,
+      cart: serializeCartDecimals(updatedCart),
+      totalQuantity,
+      totalAmount,
+    };
+  })) as CartActionResult;
 }

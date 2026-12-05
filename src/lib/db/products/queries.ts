@@ -221,13 +221,12 @@ async function getFlatPriceTableGroupsByCategorySlugUncached(
   });
   if (!category) return [];
 
-  // 查出该类目下所有系列的 ModelPrice（不限 status，停产产品就是 off_sale 也要展示）
+  // 查出该类目下所有 on_sale 的 ModelPrice（产品表上线即展示，价格 0 显示为询价）
   const allMP = await prisma.modelPrice.findMany({
       where: {
         AND: [
           { isActive: true },
-          // 线上只展示比价优胜行（最低价 / 最快交期）；特殊类目导入时已标记为优胜
-          { OR: [{ isWinnerPrice: true }, { isWinnerLeadTime: true }] },
+          { status: "on_sale" },
           // 特殊类目的行不建系列，直接落在 categoryId；普通类目仍走 series.categoryId
           {
             OR: [
@@ -268,6 +267,41 @@ async function getFlatPriceTableGroupsByCategorySlugUncached(
       }
     });
   }
+
+  // 展示行选择（每个 类目+型号 一组）：
+  //   有价格表优胜行 → 只展示优胜行（最低价 / 最快交期）
+  //   无价格表 → 回退产品表 base 行（Unit Price），0 价也保留（前台显示 Inquiry 并禁用加购）
+  const rowsByModel = new Map<string, typeof filteredMP>();
+  for (const m of filteredMP) {
+    const key = `${m.categoryId}|${m.model}`;
+    const arr = rowsByModel.get(key);
+    if (arr) arr.push(m);
+    else rowsByModel.set(key, [m]);
+  }
+  const displayMP: typeof filteredMP = [];
+  for (const rows of rowsByModel.values()) {
+    const winners = rows.filter((r) => r.isWinnerPrice || r.isWinnerLeadTime);
+    if (winners.length > 0) {
+      displayMP.push(...winners);
+      continue;
+    }
+    // 无优胜行：优先取最低价的价格表行（单个价格表上线时），否则回退产品表 base 行
+    const priced = rows.filter((r) => !(r.quoteKey || "").startsWith("base|") && toNumber(r.sellPrice) > 0);
+    if (priced.length > 0) {
+      displayMP.push(
+        priced.reduce((lo, cur) => (toNumber(cur.sellPrice) < toNumber(lo.sellPrice) ? cur : lo))
+      );
+      continue;
+    }
+    const base = rows.filter((r) => (r.quoteKey || "").startsWith("base|"));
+    if (base.length > 0) {
+      displayMP.push(...base);
+      continue;
+    }
+    const anyPriced = rows.filter((r) => toNumber(r.sellPrice) > 0);
+    if (anyPriced.length > 0) displayMP.push(anyPriced[0]);
+  }
+  filteredMP = displayMP;
 
   // 特殊类目按【品牌】分组（不按系列）：CSV 的 Series 列不参与导入，分组标题就是品牌名
   //   Generic/无品牌行按 model 归到 Product 的真实品牌；找不到品牌的才落 "(Others)"（页面末尾）

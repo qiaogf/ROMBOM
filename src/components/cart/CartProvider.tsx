@@ -28,6 +28,7 @@ import {
   mergeGuestCart as serverMergeGuestCart,
 } from "@/app/actions/cartActions";
 import { useRouter } from "next/navigation";
+import type { CartWithItems } from "@/app/actions/cartActions";
 import { toSnapshot, type CartSnapshot } from "./cart-snapshot";
 import { cartReducer, initialCartState, type CartState } from "./cart-reducer";
 import {
@@ -64,11 +65,11 @@ interface CartContextValue {
   addToCartByModelPrice: (
     modelPriceId: string,
     quantity: number
-  ) => Promise<{ ok: boolean; error?: string }>;
+  ) => Promise<{ ok: boolean; error?: string; cart?: CartWithItems }>;
   clearCart: () => Promise<void>;
   /** 从服务端重新拉取购物车（登录成功后徽标即时同步）；登录态变化时同时切换游客/登录数据源 */
   rehydrate: () => Promise<void>;
-  /** 游客：修改数量（1-999），本地持久化 */
+  /** 游客：修改数量（1-9999），本地持久化 */
   guestUpdateQty: (itemId: string, quantity: number) => void;
   /** 游客：移除条目，本地持久化 */
   guestRemove: (itemId: string) => void;
@@ -311,7 +312,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       }
       const snap = toSnapshot(result.cart);
       dispatch({ type: "ADD_DONE", productId: modelPriceId, cart: snap });
-      return { ok: true as const };
+      return { ok: true as const, cart: result.cart };
     },
     [isLoggedIn, guestAddByModelPrice, pushToast, ensureLoggedIn]
   );
@@ -339,9 +340,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   }, [isLoggedIn, pushToast]);
 
-  // 游客：本地数量修改（上限与登录路径一致 1-999）
+  // 游客：本地数量修改（上限与登录路径一致 1-9999）
   const guestUpdateQty = useCallback((itemId: string, quantity: number) => {
-    const q = Math.min(Math.max(Math.round(quantity), 1), 999);
+    const q = Math.min(Math.max(Math.round(quantity), 1), 9999);
     setGuestItems((prev) => {
       const next = prev.map((it) => (it.itemId === itemId ? { ...it, quantity: q } : it));
       saveGuestItems(next);

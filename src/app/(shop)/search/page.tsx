@@ -1,7 +1,7 @@
 import { searchProductsByModelOrSeries } from "@/lib/db-service";
 import { ProductPriceTable } from "@/components/ProductPriceTable";
 
-const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+const siteUrl = "https://mrobom.com";
 
 /**
  * 全局搜索结果页
@@ -38,7 +38,7 @@ export default async function SearchPage({
       name: q ? `Search: ${q}` : "Search Products",
       url: `${siteUrl}/search?q=${encodeURIComponent(q)}`,
       numberOfItems: totalProducts,
-      isPartOf: { "@type": "WebSite", name: "Global-TECH", url: siteUrl },
+      isPartOf: { "@type": "WebSite", name: "MROBOM-TECH", url: siteUrl },
     },
   ];
 

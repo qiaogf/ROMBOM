@@ -29,6 +29,13 @@ const nextConfig: NextConfig = {
     contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",
   },
   transpilePackages: [],
+  experimental: {
+    // Server Action 默认请求体上限 1MB，Hotspot Manager 上传原图会超限（413）。
+    // 与 uploadImage 内 8MB 业务校验留出 multipart 开销余量。
+    serverActions: {
+      bodySizeLimit: "10mb",
+    },
+  },
   // 允许手机等局域网设备访问开发服务器资源（默认仅允许 localhost，跨源 dev 资源会被拦截）
   allowedDevOrigins: ["192.168.3.155"],
   // exceljs 依赖链 exceljs→unzipper→fstream→rimraf 含动态 require，

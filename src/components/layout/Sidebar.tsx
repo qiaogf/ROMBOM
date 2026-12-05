@@ -3,6 +3,7 @@
 import { useState, useMemo, useCallback } from "react";
 import { Grid3X3, Tag, X } from "lucide-react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import Link from "next/link";
 
 type CategoryData = {
   categoryId: string;
@@ -81,30 +82,8 @@ export function Sidebar({ categories, brands }: SidebarProps) {
     []
   );
 
-  // ============ 点击类目：切换 category，保持 brand（如果有） ============
-  const handleCategoryClick = useCallback(
-    (clickedSlug: string) => {
-      const newCat = categorySlug === clickedSlug ? null : clickedSlug;
-      const target = buildUrl(newCat, brandSlug);
-
-      router.push(target);
-      setMobileOpen(false);
-    },
-    [categorySlug, brandSlug, buildUrl, router]
-  );
-
-  // ============ 点击品牌：切换 brand，保持 category（如果有） ============
-  const handleBrandClick = useCallback(
-    (clickedSlug: string) => {
-      const newBr = brandSlug === clickedSlug ? null : clickedSlug;
-      const target = buildUrl(categorySlug, newBr);
-
-      router.push(target);
-      setMobileOpen(false);
-    },
-    [categorySlug, brandSlug, buildUrl, router]
-  );
-
+  // 类目/品牌项使用 <Link href> 而非 router.push：让全站导航对爬虫可抓取，
+  // 首页权重才能沿 Sidebar 传递到类目/品牌页。选中样式与切换逻辑保持不变。
   // 手指按下瞬间预取目标页（click 触发导航时 RSC 数据已在路上，省一个隧道往返）
   const prefetchCategory = useCallback(
     (clickedSlug: string) => {
@@ -138,10 +117,13 @@ export function Sidebar({ categories, brands }: SidebarProps) {
     // 简化匹配逻辑，避免 findRootCategorySlug 找错导致不高亮
     return rootCats.map((category) => {
       const isSelected = categorySlug === category.slug;
+      // 再次点击已选类目 = 取消选中，brand 保持不变（与原 router.push 逻辑一致）
+      const href = buildUrl(isSelected ? null : category.slug, brandSlug);
       return (
-        <button
+        <Link
           key={category.categoryId}
-          onClick={() => handleCategoryClick(category.slug)}
+          href={href}
+          onClick={() => setMobileOpen(false)}
           onPointerDown={() => prefetchCategory(category.slug)}
           className={`w-full text-left min-h-[36px] sm:min-h-0 sm:py-1 px-2.5 sm:px-2 my-0 mx-0.5 rounded flex items-center leading-tight transition-colors duration-100 truncate active:bg-amber-200 ${
             isSelected
@@ -150,7 +132,7 @@ export function Sidebar({ categories, brands }: SidebarProps) {
           } text-[15px] sm:text-[14px]`}
         >
           {category.categoryName}
-        </button>
+        </Link>
       );
     });
   };
@@ -166,10 +148,13 @@ export function Sidebar({ categories, brands }: SidebarProps) {
     }
     return brands.map((brand) => {
       const isSelected = brandSlug === brand.slug;
+      // 再次点击已选品牌 = 取消选中，category 保持不变（与原 router.push 逻辑一致）
+      const href = buildUrl(categorySlug, isSelected ? null : brand.slug);
       return (
-        <button
+        <Link
           key={brand.brandId}
-          onClick={() => handleBrandClick(brand.slug)}
+          href={href}
+          onClick={() => setMobileOpen(false)}
           onPointerDown={() => prefetchBrand(brand.slug)}
           className={`w-full text-left min-h-[36px] sm:min-h-0 sm:py-1 px-2.5 sm:px-2 my-0 mx-0.5 rounded flex items-center leading-tight transition-colors duration-100 truncate active:bg-amber-200 ${
             isSelected
@@ -178,7 +163,7 @@ export function Sidebar({ categories, brands }: SidebarProps) {
           } text-[15px] sm:text-[14px]`}
         >
           {brand.brandName}
-        </button>
+        </Link>
       );
     });
   };
@@ -203,7 +188,7 @@ export function Sidebar({ categories, brands }: SidebarProps) {
       </button>
 
       <aside
-        className={`w-44 sm:w-32 md:w-36 bg-white shrink-0 transition-transform duration-200 ease-in-out h-full flex flex-col ${
+        className={`w-44 sm:w-[136px] md:w-[152px] bg-white shrink-0 transition-transform duration-200 ease-in-out h-full flex flex-col ${
           mobileOpen ? "max-sm:translate-x-0" : "max-sm:-translate-x-full"
         } max-sm:fixed max-sm:inset-y-0 max-sm:left-0 max-sm:z-40 sm:static sm:translate-x-0`}
       >

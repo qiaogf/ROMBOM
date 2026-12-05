@@ -246,6 +246,7 @@ model Brand {
   categories  CategoryBrand[] // 品牌 ↔ 品类 (多对多)
   products    Product[]       // 兼容旧 Product 关系
   modelPrices ModelPrice[]    // 无系列的型号价格直接归品牌
+  hotspots    HotspotBrand[]       // 品牌 ↔ 热点（多选关联）
 
   @@index([supplierId])
 }
@@ -308,6 +309,7 @@ model Series {
   category    Category     @relation(fields: [categoryId], references: [categoryId], onDelete: Restrict)
   modelPrices   ModelPrice[]   // 系列 → 型号价格 (一对多)
   importBatches ImportBatch[]  // 系列 → 导入批次 (一对多)
+  hotspots      HotspotSeries[]      // 系列 ↔ 热点（多选关联）
 
   @@index([brandId])
   @@index([categoryId])
@@ -368,6 +370,7 @@ model ModelPrice {
   importBatch  ImportBatch?     @relation(fields: [importBatchId], references: [importBatchId])
   cartItems    CartItem[]
   orderItems   SalesOrderItem[]
+  // 热点通过 HotspotSeries → 系列 关联，ModelPrice 不再直接挂热点
 
   @@index([seriesId])
   @@index([brandId])
@@ -623,4 +626,89 @@ model SiteContent {
   key       String   @unique
   value     String   @db.Text
   updatedAt DateTime @updatedAt
+}
+
+// =================================================================
+// 热点图管理 — 前台图片上的隐形热区配置（Admin Panel → Hotspot）
+// =================================================================
+
+/// 热点菜单优先级：品牌在前 / 产品在前
+enum HotspotPriority {
+  BRAND_FIRST
+  PRODUCT_FIRST
+}
+
+/// 热点图片 — 一张底图可挂多条热点（按 imageId 组织）
+model HotspotImage {
+  imageId   String   @id @default(cuid())
+  name      String
+  imagePath String           // public 下的相对路径，如 /images/line/hero-line-v24.webp
+  width     Int              // 原始像素
+  height    Int              // 原始像素
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  hotspots  Hotspot[]
+}
+
+/// 热点 — 图片上一个矩形热区（百分比坐标），hid 为图内编号
+/// 多选关联：Product（productName）/ Brand / Series，前台菜单按 priority 决定层级顺序
+model Hotspot {
+  hotspotId String          @id @default(cuid())
+  imageId   String
+  hid       Int             // 图内编号（Hid）
+  x         Float           // 左上角 x（百分比，0-100）
+  y         Float           // 左上角 y（百分比）
+  w         Float           // 宽度（百分比）
+  h         Float           // 高度（百分比）
+  priority  HotspotPriority @default(BRAND_FIRST)
+  isActive  Boolean         @default(true) // 软删除：false 前台隐藏
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  image     HotspotImage    @relation(fields: [imageId], references: [imageId], onDelete: Cascade)
+  products  HotspotProduct[]
+  brands    HotspotBrand[]
+  series    HotspotSeries[]
+
+  @@index([imageId])
+}
+
+/// 热点 ↔ 产品（多选）：Product 在数据层对应 ModelPrice.productName
+model HotspotProduct {
+  id          String  @id @default(cuid())
+  hotspotId   String
+  productName String
+  hotspot     Hotspot @relation(fields: [hotspotId], references: [hotspotId], onDelete: Cascade)
+
+  @@unique([hotspotId, productName])
+  @@index([hotspotId])
+  @@index([productName])
+}
+
+/// 热点 ↔ 品牌（多选）
+model HotspotBrand {
+  id        String   @id @default(cuid())
+  hotspotId String
+  brandId   String
+  createdAt DateTime @default(now())
+  hotspot   Hotspot  @relation(fields: [hotspotId], references: [hotspotId], onDelete: Cascade)
+  brand     Brand    @relation(fields: [brandId], references: [brandId], onDelete: Cascade)
+
+  @@unique([hotspotId, brandId])
+  @@index([hotspotId])
+  @@index([brandId])
+}
+
+/// 热点 ↔ 系列（多选）
+model HotspotSeries {
+  id        String   @id @default(cuid())
+  hotspotId String
+  seriesId  String
+  createdAt DateTime @default(now())
+  hotspot   Hotspot  @relation(fields: [hotspotId], references: [hotspotId], onDelete: Cascade)
+  series    Series   @relation(fields: [seriesId], references: [seriesId], onDelete: Cascade)
+
+  @@unique([hotspotId, seriesId])
+  @@index([hotspotId])
+  @@index([seriesId])
 }

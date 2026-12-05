@@ -109,7 +109,6 @@ export interface CartItemRelationsInput {
     /** 游客路径：服务端只回传「有无资料」，不回传地址 */
     hasDatasheet?: boolean;
     selfOrder?: boolean;
-    importBatch?: { selfOrderAll: boolean } | null;
   } | null;
 }
 
@@ -158,7 +157,7 @@ export function toCartItemDisplay(item: CartItemRelationsInput): CartItemDisplay
       condition: item.modelPrice?.condition ?? null,
       leadTime: item.supplierQuote.leadTime ?? item.modelPrice?.leadTime ?? null,
       thumbnail: item.product.thumbnail ?? null,
-      selfOrder: item.modelPrice?.selfOrder === true || item.modelPrice?.importBatch?.selfOrderAll === true,
+      selfOrder: item.modelPrice?.selfOrder === true,
       ...nullSpecs,
     };
   }
@@ -180,7 +179,7 @@ export function toCartItemDisplay(item: CartItemRelationsInput): CartItemDisplay
       condition: mp.condition ?? null,
       leadTime: mp.leadTime ?? null,
       thumbnail: mp.thumbnail ?? null,
-      selfOrder: mp.selfOrder === true || mp.importBatch?.selfOrderAll === true,
+      selfOrder: mp.selfOrder === true,
       origin: mp.origin ?? null,
       certification: mp.certification ?? null,
       length: mp.length != null ? decimalToNumber(mp.length) : null,

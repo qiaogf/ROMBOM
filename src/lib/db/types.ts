@@ -73,6 +73,3 @@ export function toNumber(value: { toNumber: () => number } | string | number | n
   if (typeof value.toNumber === "function") return value.toNumber();
   return 0;
 }
-
-/**
- * 系列名 → URL slug（与导入路由保持一致） */

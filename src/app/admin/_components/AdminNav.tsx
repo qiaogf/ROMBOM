@@ -15,6 +15,7 @@ import {
   ReceiptText,
   Code,
   FileText,
+  MapPin,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
@@ -40,6 +41,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/admin/sales-order", label: "Sales", icon: ReceiptText },
   { href: "/admin/api", label: "API", icon: Code },
   { href: "/admin/content", label: "Content", icon: FileText, superOnly: true },
+  { href: "/admin/hotspot", label: "Hotspot", icon: MapPin },
 ];
 
 export function AdminNav({

@@ -1,14 +1,8 @@
 // Shared helpers for catalog mutation sub-modules (NOT a server-action module:
 // exports sync helpers, so must not carry "use server").
 
-// ── 工具：slugify ──
-export function slugify(input: string): string {
-  return input
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
+// ── 工具：slugify（与 lib/db/types 共用同一份实现） ──
+export { slugify } from "@/lib/db/types";
 
 // 确保 slug 唯一（针对任意表的 slug 字段）
 export async function ensureUniqueSlug(

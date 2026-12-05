@@ -14,7 +14,7 @@ import {
 } from "@/lib/db/products/queries";
 import { ProductPriceTable } from "@/components/ProductPriceTable";
 
-const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+const siteUrl = "https://mrobom.com";
 
 interface PageProps {
   params: Promise<{ categorySlug: string }>;

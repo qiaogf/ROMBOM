@@ -5,20 +5,12 @@ import { ProductDetailContent } from "./ProductDetailContent";
 import { RetryButton } from "@/components/RetryButton";
 import { serializeProductWithCategory } from "@/lib/serialize";
 import { isPurchasableLeadtime } from "@/lib/cart-display";
-import { prisma } from "@/lib/prisma";
 
-// Product catalog is read-heavy and changes infrequently — ISR every hour.
+// 商品/价格表 SKU 数量大（数千条）且变动频繁，构建期不逐个预渲染；
+// 改为按需服务端渲染 + ISR 缓存 1 小时，构建时间从 ~9 分钟降到 ~1 分钟。
 export const revalidate = 3600;
 
-export async function generateStaticParams() {
-  const products = await prisma.product.findMany({
-    where: { status: "on_sale" },
-    select: { productId: true },
-  });
-  return products.map((p) => ({ id: p.productId }));
-}
-
-const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+const siteUrl = "https://mrobom.com";
 
 interface ProductDetailPageProps {
   params: Promise<{
@@ -43,7 +35,7 @@ export async function generateMetadata({ params }: ProductDetailPageProps): Prom
       : product.productName;
     const description =
       product.description?.replace(/\s+/g, " ").trim().slice(0, 160) ||
-      `Buy ${product.productName}${product.model ? " " + product.model : ""} from Global-TECH, your trusted cross-border MRO industrial supply partner.`;
+      `Buy ${product.productName}${product.model ? " " + product.model : ""} from MROBOM-TECH, your trusted cross-border MRO industrial supply partner.`;
     const image =
       (product.images as unknown as string[])?.[0] ||
       (product as unknown as { thumbnail?: string | null }).thumbnail ||
@@ -58,7 +50,7 @@ export async function generateMetadata({ params }: ProductDetailPageProps): Prom
         description,
         type: "website",
         url: `/products/${product.productId}`,
-        siteName: "Global-TECH",
+        siteName: "MROBOM-TECH",
         images: image ? [{ url: image, alt: product.productName }] : undefined,
       },
       twitter: {
@@ -70,7 +62,7 @@ export async function generateMetadata({ params }: ProductDetailPageProps): Prom
       robots: { index: true, follow: true },
     };
   } catch {
-    return { title: "Product", description: "Global-TECH product detail page." };
+    return { title: "Product", description: "MROBOM-TECH product detail page." };
   }
 }
 

@@ -1,21 +1,13 @@
 "use server";
 
 // Cart add actions — addToCart (SupplierQuote path) + addToCartByModelPrice (ModelPrice path).
-// Both share the same cart-backfill + merge + validate-and-return shape.
+// Both keep their own validation then delegate the cart transaction to shared.ts.
 
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { isValidIdFormat } from "@/lib/security";
-import type { CartActionResult, CartWithItems, CartItemWithProduct } from "./types";
-import {
-  MAX_QUANTITY_PER_ITEM,
-  MAX_CART_ITEMS,
-  validateQuantity,
-  isInStock,
-  calcTotals,
-  serializeCartDecimals,
-  resolveCartSelfOrder,
-} from "./shared";
+import type { CartActionResult } from "./types";
+import { validateQuantity, isInStock, addItemToCart } from "./shared";
 
 export async function addToCart(productId: string, quoteId: string, quantity: number = 1): Promise<CartActionResult> {
   try {
@@ -28,7 +20,7 @@ export async function addToCart(productId: string, quoteId: string, quantity: nu
     }
 
     if (!validateQuantity(quantity)) {
-      return { success: false, message: "Quantity must be a positive integer (1-999)" };
+      return { success: false, message: "Quantity must be a positive integer (1-9999)" };
     }
 
     const customerId = await getCurrentUserId();
@@ -61,72 +53,8 @@ export async function addToCart(productId: string, quoteId: string, quantity: nu
       return { success: false, message: `Minimum order quantity is ${quote.moq}` };
     }
 
-    const txResult = (await prisma.$transaction(async (tx) => {
-      let cart = await tx.cart.findFirst({ where: { customerId } });
+    const txResult = await addItemToCart(customerId, { productId, quoteId }, quantity);
 
-      if (!cart) {
-        cart = await tx.cart.create({
-          data: { customerId },
-        });
-      }
-
-      const existingItem = await tx.cartItem.findUnique({
-        where: { cartId_quoteId: { cartId: cart.cartId, quoteId } },
-      });
-
-      if (existingItem) {
-        const newQuantity = existingItem.quantity + quantity;
-        if (newQuantity > MAX_QUANTITY_PER_ITEM) {
-          return { success: false, message: `Maximum quantity per item is ${MAX_QUANTITY_PER_ITEM}` };
-        }
-
-        await tx.cartItem.update({
-          where: { itemId: existingItem.itemId },
-          data: { quantity: newQuantity },
-        });
-      } else {
-        const itemCount = await tx.cartItem.count({ where: { cartId: cart.cartId } });
-        if (itemCount >= MAX_CART_ITEMS) {
-          return { success: false, message: `Cart is full (maximum ${MAX_CART_ITEMS} items)` };
-        }
-
-        await tx.cartItem.create({
-          data: {
-            cartId: cart.cartId,
-            quoteId,
-            productId,
-            quantity,
-          },
-        });
-      }
-
-      const updatedCart = await tx.cart.findFirst({
-        where: { customerId },
-        include: {
-          items: {
-            include: {
-              product: { include: { category: true } },
-              supplierQuote: true,
-              modelPrice: true,
-            },
-          },
-        },
-      }) as unknown as CartWithItems;
-
-      const { totalQuantity, totalAmount } = calcTotals(updatedCart!.items);
-
-      return {
-        success: true,
-        message: `Added ${quantity} item(s) to cart`,
-        cart: serializeCartDecimals(updatedCart!),
-        totalQuantity,
-        totalAmount,
-      };
-    })) as CartActionResult;
-
-    if (txResult.success && txResult.cart) {
-      await resolveCartSelfOrder(txResult.cart.items as unknown as CartItemWithProduct[]);
-    }
     return txResult;
   } catch (error) {
     console.error("Add to cart error:", error);
@@ -157,7 +85,7 @@ export async function addToCartByModelPrice(
     }
 
     if (!validateQuantity(quantity)) {
-      return { success: false, message: "Quantity must be a positive integer (1-999)" };
+      return { success: false, message: "Quantity must be a positive integer (1-9999)" };
     }
 
     const customerId = await getCurrentUserId();
@@ -177,6 +105,11 @@ export async function addToCartByModelPrice(
       return { success: false, message: "Product is not on sale" };
     }
 
+    // 售价为 0 的型号为询价商品：前台展示 Inquiry 且不可加购
+    if (!(Number(modelPrice.sellPrice) > 0)) {
+      return { success: false, message: "Price on request. Please contact us for a quote." };
+    }
+
     if (!isInStock(modelPrice)) {
       return { success: false, message: "Product is currently out of stock" };
     }
@@ -185,72 +118,8 @@ export async function addToCartByModelPrice(
       return { success: false, message: `Minimum order quantity is ${modelPrice.moq}` };
     }
 
-    const txResult = (await prisma.$transaction(async (tx) => {
-      let cart = await tx.cart.findFirst({ where: { customerId } });
+    const txResult = await addItemToCart(customerId, { modelPriceId }, quantity);
 
-      if (!cart) {
-        cart = await tx.cart.create({
-          data: { customerId },
-        });
-      }
-
-      // 唯一约束 @@unique([cartId, modelPriceId]) — 同一型号不重复
-      const existingItem = await tx.cartItem.findUnique({
-        where: { cartId_modelPriceId: { cartId: cart.cartId, modelPriceId } },
-      });
-
-      if (existingItem) {
-        const newQuantity = existingItem.quantity + quantity;
-        if (newQuantity > MAX_QUANTITY_PER_ITEM) {
-          return { success: false, message: `Maximum quantity per item is ${MAX_QUANTITY_PER_ITEM}` };
-        }
-
-        await tx.cartItem.update({
-          where: { itemId: existingItem.itemId },
-          data: { quantity: newQuantity },
-        });
-      } else {
-        const itemCount = await tx.cartItem.count({ where: { cartId: cart.cartId } });
-        if (itemCount >= MAX_CART_ITEMS) {
-          return { success: false, message: `Cart is full (maximum ${MAX_CART_ITEMS} items)` };
-        }
-
-        await tx.cartItem.create({
-          data: {
-            cartId: cart.cartId,
-            modelPriceId,
-            quantity,
-          },
-        });
-      }
-
-      const updatedCart = await tx.cart.findFirst({
-        where: { customerId },
-        include: {
-          items: {
-            include: {
-              product: { include: { category: true } },
-              supplierQuote: true,
-              modelPrice: true,
-            },
-          },
-        },
-      }) as unknown as CartWithItems;
-
-      const { totalQuantity, totalAmount } = calcTotals(updatedCart!.items);
-
-      return {
-        success: true,
-        message: `Added ${quantity} item(s) to cart`,
-        cart: serializeCartDecimals(updatedCart!),
-        totalQuantity,
-        totalAmount,
-      };
-    })) as CartActionResult;
-
-    if (txResult.success && txResult.cart) {
-      await resolveCartSelfOrder(txResult.cart.items as unknown as CartItemWithProduct[]);
-    }
     return txResult;
   } catch (error) {
     console.error("Add to cart by model price error:", error);

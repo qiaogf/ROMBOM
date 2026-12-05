@@ -6,7 +6,7 @@ import { getAdminSession, isSuperAdminEmail } from "@/lib/auth-admin";
 import { isContentKey } from "@/lib/content";
 
 /**
- * Save About / Terms copy (super admin only)
+ * Save About / Terms / Homepage copy (super admin only)
  */
 export async function savePage(
   formData: FormData
@@ -28,7 +28,8 @@ export async function savePage(
       create: { key, value },
       update: { value },
     });
-    revalidatePath(`/${key}`);
+    // Homepage 内容渲染在首页 "/"，其余为 /about、/terms
+    revalidatePath(key === "homepage" ? "/" : `/${key}`);
     // Next 16 requires a cacheLife profile; "max" expires immediately
     revalidateTag(`page-${key}`, "max");
     return { ok: true, message: "Saved", updatedAt: row.updatedAt.toISOString() };

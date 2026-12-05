@@ -72,7 +72,7 @@ export function ProductDetailContent({ product }: ProductDetailContentProps) {
       return;
     }
 
-    if (quantity > 999) {
+    if (quantity > 9999) {
       setError("Invalid quantity");
       return;
     }

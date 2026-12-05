@@ -397,11 +397,11 @@ export function CheckoutContent({ order, defaultName, savedShipping }: CheckoutC
     `${compactInputClass} ${deepPlaceholder ? "placeholder:text-slate-500" : "placeholder:text-slate-300"}`;
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-scroll main-scrollbar">
+    <div className="flex flex-1 min-h-0 flex-col overflow-y-auto main-scrollbar lg:overflow-hidden">
       <div className="h-0.5 bg-amber-400 shrink-0"></div>
-      <div className="px-2 sm:px-3 pt-1.5 pb-4">
+      <div className="px-2 sm:px-3 pt-1.5 pb-4 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:pb-2">
         {/* 标题 */}
-        <div className="mb-2 flex items-center gap-2">
+        <div className="mb-2 flex shrink-0 items-center gap-2">
           <Package className="w-5 h-5 text-[#336633]" />
           <h1 className="text-base font-bold text-slate-900">Order &amp; Payment</h1>
         </div>
@@ -417,9 +417,9 @@ export function CheckoutContent({ order, defaultName, savedShipping }: CheckoutC
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-2 gap-2 lg:gap-3">
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-2 gap-2 lg:min-h-0 lg:flex-1 lg:gap-3">
           {/* ===== 左侧：整体一张表格（Shipping + Payment 分区行） ===== */}
-          <div className="lg:col-span-1 min-w-0 overflow-x-auto">
+          <div className="lg:col-span-1 min-w-0 overflow-x-auto lg:min-h-0 lg:overflow-y-auto">
             <div className="border border-slate-200 rounded bg-white">
             {/* Shipping Address */}
             <div className="p-1.5 border-b border-slate-200">
@@ -538,10 +538,10 @@ export function CheckoutContent({ order, defaultName, savedShipping }: CheckoutC
             </div>
           </div>
 
-          {/* ===== 右侧：Order Summary（整体一张表格） ===== */}
-          <div className="lg:col-span-1 min-w-0">
-            <div className={`${cardClass} lg:sticky lg:top-1 overflow-auto max-h-[70dvh]`}>
-              <div className="flex items-center justify-between mb-2">
+          {/* ===== 右侧：Order Summary（上方明细滚动，费用与操作按钮固定底部） ===== */}
+          <div className="lg:col-span-1 min-w-0 lg:flex lg:min-h-0">
+            <div className={`${cardClass} flex max-h-[70dvh] w-full flex-col overflow-x-auto overflow-y-hidden lg:h-full lg:max-h-none`}>
+              <div className="flex shrink-0 items-center justify-between mb-2">
                 <h3 className="text-sm font-bold text-slate-900">Order Summary</h3>
                 <span className="text-[13px] font-bold text-slate-800">
                   Sales Order<span className="text-slate-400 mx-1">：</span>
@@ -549,7 +549,8 @@ export function CheckoutContent({ order, defaultName, savedShipping }: CheckoutC
                 </span>
               </div>
 
-              <div className="min-w-[680px] @container">
+              <div className="min-w-[680px] @container flex min-h-0 flex-1 flex-col">
+                <div className="min-h-0 flex-1 overflow-y-auto">
                 <table className="w-full table-fixed text-[12px]">
                   <colgroup>
                     <col className="w-[27%]" />
@@ -560,7 +561,7 @@ export function CheckoutContent({ order, defaultName, savedShipping }: CheckoutC
                     <col className="w-[13%]" />
                     <col className="w-[13%]" />
                   </colgroup>
-                  <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
                     <tr>
                       <th className="px-1.5 py-1 text-left">Model</th>
                       <th className="px-1.5 py-1 text-left">Price</th>
@@ -594,7 +595,21 @@ export function CheckoutContent({ order, defaultName, savedShipping }: CheckoutC
                       );
                     })}
                   </tbody>
-                  {/* 费用行 — 与上方明细表同属一张表格 */}
+                </table>
+                </div>
+
+                <div className="shrink-0">
+                <table className="w-full table-fixed text-[12px]">
+                  <colgroup>
+                    <col className="w-[27%]" />
+                    <col className="w-[13%]" />
+                    <col className="w-[10%]" />
+                    <col className="w-[14%]" />
+                    <col className="w-[10%]" />
+                    <col className="w-[13%]" />
+                    <col className="w-[13%]" />
+                  </colgroup>
+                  {/* 费用行 — 固定在 Order Summary 下部，列宽与上方明细一致 */}
                   <tbody className="divide-y divide-slate-100 border-t-2 border-slate-200">
                   <tr>
                     <td className="px-1.5 py-1" />
@@ -655,7 +670,7 @@ export function CheckoutContent({ order, defaultName, savedShipping }: CheckoutC
                   </tr>
                   <tr>
                     <td className="px-1.5 py-1" />
-                    <td colSpan={2} className="px-1.5 py-1 text-left align-middle text-[14px] font-semibold whitespace-nowrap text-black">Total</td>
+                    <td colSpan={2} className="px-1.5 py-1 text-left align-middle text-[14px] font-semibold whitespace-nowrap text-black">Total ({order.items.length})</td>
                     <td className="px-1.5 py-1 text-left align-middle text-[14px] font-semibold text-black">
                       {formatUSD(subtotal + shippingCost)}
                     </td>
@@ -765,6 +780,7 @@ export function CheckoutContent({ order, defaultName, savedShipping }: CheckoutC
                   onChange={handleSlipFile}
                 />
               </div>
+                </div>
               </div>
             </div>
           </div>

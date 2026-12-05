@@ -4,11 +4,12 @@
 // Extracted from CartContent.tsx (Phase 20) — pure move, zero behavior change.
 
 import Link from "next/link";
-import { Trash2, Plus, Minus, ArrowRight } from "lucide-react";
+import { Trash2, Plus, Minus, ArrowRight, ShoppingCart } from "lucide-react";
 import { formatUSD } from "@/lib/price";
 import { toCartItemDisplay, formatLeadtime } from "@/lib/cart-display";
 import type { CartWithItems } from "@/app/actions/cartActions";
 import type { CartPageActions } from "./useCartPageActions";
+import { QuickOrderPanel } from "./QuickOrderPanel";
 
 interface Props {
   items: CartWithItems["items"];
@@ -17,10 +18,10 @@ interface Props {
 }
 
 // 列序（2026-11-18）：Model（弹性）/ Price / Qty / Amount / Condition / Leadtime / 删除
-// 列宽：固定列 488px + gaps 24px + padding 16px ≈ 528px，Model 下限 160px，
+// 列宽：固定列 488px + gaps 24px + padding 16px，Model 为 120–140px，
 // 表格最小宽度 700px（手机端同样保持表格形态），容器更窄时由外层 overflow-auto 产生左右滑条
 const gridCols =
-  "grid-cols-[minmax(160px,1.2fr)_80px_68px_84px_88px_88px_80px]";
+  "grid-cols-[minmax(120px,140px)_80px_68px_calc(84px_+_2ch)_88px_88px_80px]";
 
 export function CartItemsPanel({ items, isLoggedIn, actions }: Props) {
   const {
@@ -38,8 +39,9 @@ export function CartItemsPanel({ items, isLoggedIn, actions }: Props) {
   } = actions;
 
   return (
-    <div className="lg:col-span-1 min-w-0 overflow-auto max-h-[70dvh]">
-      <div className="border border-slate-200 rounded bg-white overflow-hidden min-w-[700px]">
+    <div className="lg:col-span-1 min-w-0 lg:flex lg:min-h-0 lg:flex-col">
+      <div className="overflow-auto max-h-[70dvh] lg:min-h-0 lg:max-h-none lg:flex-1">
+        <div className="border border-slate-200 rounded bg-white overflow-hidden min-w-[700px]">
         {/* 表头 — 列序与行单元格严格一一对应（手机端同样按表格展示） */}
         <div className={`grid ${gridCols} gap-1 items-center px-2 py-1 bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500 text-center`}>
           <span>Model</span>
@@ -51,37 +53,44 @@ export function CartItemsPanel({ items, isLoggedIn, actions }: Props) {
           <span aria-hidden></span>
         </div>
 
-        {items.map((item) => {
+        {items.length === 0 ? (
+          <div className="px-4 py-12 text-center">
+            <ShoppingCart className="mx-auto mb-4 h-10 w-10 text-slate-300" />
+            <h2 className="mb-2 text-lg font-bold text-slate-900">Your cart is empty</h2>
+            <p className="mb-5 text-sm text-slate-500">
+              Add items below or from the model price tables.
+            </p>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 rounded bg-[#336633] px-5 py-2 text-sm font-bold text-white transition-colors hover:bg-[#2d5a2d]"
+            >
+              Browse Catalog
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        ) : items.map((item) => {
           const display = toCartItemDisplay(item);
           const unitPrice = display.unitPrice;
           const itemTotal = unitPrice * item.quantity;
           const isLoading = loadingItemId === item.itemId;
           const qtyValue = qtyInputs[item.itemId] ?? String(item.quantity);
-          // 仅当条目有有效产品/型号引用时才生成详情链接，避免 /products/undefined
+          // 无有效产品/型号引用时保留 unavailable 提示
           const detailId = item.productId || item.modelPriceId;
 
           return (
             <div
               key={item.itemId}
-              className={`grid ${gridCols} gap-1 items-center px-2 py-1 border-b border-slate-100 last:border-b-0`}
+              className={`grid ${gridCols} h-8 gap-1 items-center px-2 py-1 border-b border-slate-100 last:border-b-0`}
             >
-              {/* Model（首列，链接到产品详情；无引用时仅展示文字） */}
+              {/* Model：购物车中仅展示普通文字，不跳转产品详情 */}
               <div className="min-w-0">
-                {detailId ? (
-                  <Link
-                    href={`/products/${detailId}`}
-                    className="block text-[12px] text-slate-700 hover:text-green-700 truncate font-medium"
-                  >
-                    {display.model || "-"}
-                  </Link>
-                ) : (
-                  <span
-                    className="block text-[12px] text-slate-500 truncate font-medium"
-                    title="This cart line is no longer linked to a product"
-                  >
-                    {display.model || "-"} <span className="text-rose-500">(unavailable)</span>
-                  </span>
-                )}
+                <span
+                  className="block truncate text-[12px] font-medium text-slate-700"
+                  title={display.model || undefined}
+                >
+                  {display.model || "-"}
+                  {!detailId && <span className="text-rose-500"> (unavailable)</span>}
+                </span>
               </div>
 
               {/* Price */}
@@ -161,50 +170,53 @@ export function CartItemsPanel({ items, isLoggedIn, actions }: Props) {
           );
         })}
 
-      {/* 底部：汇总与操作按钮 — 与表格同属一个表格（滚动条位于 Items 行下方），列对齐：Items→Qty、金额→Amount、Submit→Condition、Delete→Self */}
-      <div className={`grid ${gridCols} gap-1 items-center border-t border-slate-200 px-2 py-1`}>
-        <span className="col-start-3 text-[12px] text-slate-600 whitespace-nowrap">
-          Items ({totalItems}):
-        </span>
-        <span className="col-start-4 text-[13px] font-bold text-slate-900 tabular-nums whitespace-nowrap">
-          {formatUSD(totalAmount)}
-        </span>
+      {items.length > 0 && (
+        <div className={`grid ${gridCols} gap-1 items-center border-t border-slate-200 px-2 py-1`}>
+          <span className="col-start-3 text-[12px] text-slate-600 whitespace-nowrap">
+            Items ({totalItems}):
+          </span>
+          <span className="col-start-4 text-[13px] font-bold text-slate-900 tabular-nums whitespace-nowrap">
+            {formatUSD(totalAmount)}
+          </span>
 
-        <div className="col-start-5 col-span-2">
-          {isLoggedIn ? (
+          <div className="col-start-5 col-span-2">
+            {isLoggedIn ? (
+              <button
+                type="button"
+                onClick={() => void handleSubmitOrder()}
+                disabled={isSubmitting}
+                className="w-full py-2 rounded bg-[#336633] text-white text-[12px] font-bold tracking-wide hover:bg-[#2d5a2d] transition-colors inline-flex items-center justify-center gap-1 disabled:opacity-50"
+              >
+                {isSubmitting ? "Submitting..." : "Submit Order"}
+                {!isSubmitting && <ArrowRight className="w-3.5 h-3.5" />}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => actions.startSubmitFlow()}
+                className="w-full py-2 rounded bg-[#336633] text-white text-[12px] font-bold tracking-wide hover:bg-[#2d5a2d] transition-colors inline-flex items-center justify-center gap-1"
+              >
+                Submit Order
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="col-start-7">
             <button
               type="button"
-              onClick={() => void handleSubmitOrder()}
-              disabled={isSubmitting}
-              className="w-full py-2 rounded bg-[#336633] text-white text-[12px] font-bold tracking-wide hover:bg-[#2d5a2d] transition-colors inline-flex items-center justify-center gap-1 disabled:opacity-50"
+              onClick={() => void handleClearCart()}
+              className="w-full px-2 py-2 rounded bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-bold hover:bg-slate-100 transition-colors inline-flex items-center justify-center gap-1"
             >
-              {isSubmitting ? "Submitting..." : "Submit Order"}
-              {!isSubmitting && <ArrowRight className="w-3.5 h-3.5" />}
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete
             </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => actions.startSubmitFlow()}
-              className="w-full py-2 rounded bg-[#336633] text-white text-[12px] font-bold tracking-wide hover:bg-[#2d5a2d] transition-colors inline-flex items-center justify-center gap-1"
-            >
-              Submit Order
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          )}
+          </div>
         </div>
-
-        <div className="col-start-7">
-          <button
-            type="button"
-            onClick={() => void handleClearCart()}
-            className="w-full px-2 py-2 rounded bg-slate-50 border border-slate-200 text-slate-700 text-[12px] font-bold hover:bg-slate-100 transition-colors inline-flex items-center justify-center gap-1"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            Delete
-          </button>
+      )}
         </div>
       </div>
-      </div>
+      <QuickOrderPanel actions={actions} />
     </div>
   );
 }

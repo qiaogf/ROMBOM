@@ -134,9 +134,11 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
                 {group.products.map((product: Product) => {
                   const qty = getQty(product);
                   const adding = !!state.addingProductIds[product.id];
+                  // 售价为 0 → ListPrice 显示 Inquiry，库存/加购置灰禁用
+                  const inquiry = !(product.price > 0);
                   return (
                     <tr key={product.id} data-product-id={product.id}
-                      className="border-b border-slate-100">
+                      className={`border-b border-slate-100 ${inquiry ? "bg-slate-50/70" : ""}`}>
                       <td className="px-1.5 py-1 align-middle">
                         <div className="text-slate-900 leading-tight truncate">
                           <Highlight text={product.name} query={searchQuery} />
@@ -162,34 +164,43 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
                       </td>
                       {/* data-nosnippet：价格不进入搜索结果摘要，页面其余内容正常索引（SEO） */}
                       <td data-nosnippet className="px-1.5 py-1 tabular-nums align-middle">
-                        <div className="flex items-center gap-1 whitespace-nowrap">
-                          <span className="font-semibold text-slate-900">{product.price.toFixed(2)}</span>
-                          {product.priceTag === "lowest" && (
-                            <span className="text-[9px] px-1 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Lowest</span>
-                          )}
-                          {product.priceTag === "fastest" && (
-                            <span className="text-[9px] px-1 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">Fastest</span>
-                          )}
-                        </div>
+                        {inquiry ? (
+                          <span className="italic font-medium text-slate-400">Inquiry</span>
+                        ) : (
+                          <div className="flex items-center gap-1 whitespace-nowrap">
+                            <span className="font-semibold text-slate-900">{product.price.toFixed(2)}</span>
+                            {product.priceTag === "lowest" && (
+                              <span className="text-[9px] px-1 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">Lowest</span>
+                            )}
+                            {product.priceTag === "fastest" && (
+                              <span className="text-[9px] px-1 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200">Fastest</span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-1.5 py-1 align-middle">
                         <div className="flex items-center gap-0.5">
-                          <button type="button" aria-label="Decrease quantity" disabled={adding || qty <= product.moq}
+                          <button type="button" aria-label="Decrease quantity" disabled={adding || inquiry || qty <= product.moq}
                             onClick={() => updateQty(product, -1)} className={qtyBtn}>
                             <Minus className="w-2.5 h-2.5" />
                           </button>
-                          <input type="text" inputMode="numeric" value={quantities[product.id] ?? ""} disabled={adding}
+                          <input type="text" inputMode="numeric" value={quantities[product.id] ?? ""} disabled={adding || inquiry}
                             onChange={(e) => onQtyChange(product, e.target.value)}
                             className="w-7 text-center border border-slate-300 rounded py-0.5 text-[11px] focus:outline-none focus:border-amber-400 disabled:bg-slate-50 disabled:opacity-80 tabular-nums" />
-                          <button type="button" aria-label="Increase quantity" disabled={adding}
+                          <button type="button" aria-label="Increase quantity" disabled={adding || inquiry}
                             onClick={() => updateQty(product, +1)} className={qtyBtn}>
                             <Plus className="w-2.5 h-2.5" />
                           </button>
                         </div>
                       </td>
                       <td className="px-1.5 py-1 align-middle">
-                        <button type="button" onClick={() => handleAdd(product)} disabled={adding || !product.id}
-                          className="inline-flex items-center justify-center gap-0.5 px-1 py-0.5 min-h-[22px] rounded text-[10px] font-medium transition-colors w-full bg-green-700 text-white hover:bg-green-800 active:bg-green-900 disabled:bg-green-700/70 enabled:cursor-pointer disabled:cursor-not-allowed disabled:opacity-60">
+                        <button type="button" onClick={() => handleAdd(product)} disabled={adding || inquiry || !product.id}
+                          aria-disabled={inquiry || undefined}
+                          className={`inline-flex items-center justify-center gap-0.5 px-1 py-0.5 min-h-[22px] rounded text-[10px] font-medium transition-colors w-full ${
+                            inquiry
+                              ? "bg-slate-300 text-slate-500 cursor-not-allowed"
+                              : "bg-green-700 text-white hover:bg-green-800 active:bg-green-900 disabled:bg-green-700/70 enabled:cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                          }`}>
                           {adding ? (
                             <><Loader2 className="w-2.5 h-2.5 animate-spin" aria-hidden /><span>…</span></>
                           ) : (

@@ -11,7 +11,7 @@ import {
 import { displayCategoryName } from "@/lib/db/products/queries";
 import { prisma } from "@/lib/prisma";
 
-const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+const siteUrl = "https://mrobom.com";
 
 // Catalog pages change infrequently — ISR every hour.
 export const revalidate = 3600;

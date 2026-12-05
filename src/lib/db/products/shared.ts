@@ -1,5 +1,5 @@
-// Shared helper for product group queries — merges old Product/SupplierQuote
-// and new Series/ModelPrice data sources into grouped results.
+// Shared helper for product group queries — builds grouped results from
+// Series/ModelPrice (the only live data source) plus Product display info.
 
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/../prisma/generated/client";
@@ -8,13 +8,6 @@ import { slugify, toNumber } from "../types";
 import { isPriceCompareEnabled } from "@/lib/price-compare";
 
 // ---------- 查询形状常量（单组合版与多品牌批量版共用，保证行为一致） ----------
-
-const productInclude = {
-  supplierQuotes: {
-    where: { isValid: true },
-    orderBy: { sellPrice: "asc" as const },
-  },
-} satisfies Prisma.ProductInclude;
 
 const seriesSelect = {
   seriesName: true,
@@ -45,28 +38,29 @@ const productInfoSelect = {
   listPrice: true,
 } satisfies Prisma.ProductSelect;
 
-type ProductRow = Prisma.ProductGetPayload<{ include: typeof productInclude }>;
 type SeriesRow = Prisma.SeriesGetPayload<{ select: typeof seriesSelect }>;
 type ProductInfoRow = Prisma.ProductGetPayload<{ select: typeof productInfoSelect }>;
 
 /**
- * 纯内存分组：将一个 (categoryId, brandId) 组合的三个查询结果合并为系列分组。
+ * 纯内存分组：将一个 (categoryId, brandId) 组合的查询结果合并为系列分组。
  * 无 DB 访问，供单组合版与多品牌批量版共用。
+ *
+ * 说明：旧 Product/SupplierQuote 数据源已退出展示链路（产品表上线后每个型号都由
+ * ModelPrice 承载，Product 独有型号不得上线），此处只消费 Series + ModelPrice。
  */
 function buildSeriesGroups(
-  products: ProductRow[],
   seriesRows: SeriesRow[],
   productInfoRows: ProductInfoRow[],
   compareEnabled: boolean
 ): SeriesGroup[] {
-  // 系列名（小写）→ 分组下标；旧产品组保持首次出现顺序
+  // 系列名（小写）→ 分组下标；Series 表顺序决定分组顺序
   const indexByKey = new Map<string, number>();
   const groups: SeriesGroup[] = [];
 
   const ensureGroup = (key: string, displayName: string, slug?: string): number => {
     const existing = indexByKey.get(key);
     if (existing !== undefined) {
-      // Series 表提供了权威 slug 时，覆盖由 Product 文本派生的 slug
+      // Series 表提供了权威 slug 时，覆盖由系列名派生的 slug
       // 避免 slugify("LOGO!")="logo" 与 Series.slug="logo!" 不一致
       if (slug && groups[existing].seriesSlug !== slug) {
         groups[existing].seriesSlug = slug;
@@ -84,51 +78,6 @@ function buildSeriesGroups(
     });
     return index;
   };
-
-  // 新型号价格体系（ModelPrice）已覆盖的型号：以新报价行为准（可展示最低价 / 最快交期两行）
-  // 旧 Product 行只用于新体系里没有报价的型号，避免同一型号重复出现
-  // 同一 model 有多条 mp 时：有 winner 行只显示 winner，无 winner 显示 sellPrice>0 的 base 行
-  const modelsWithNewPrice = new Set<string>();
-  for (const s of seriesRows) {
-    const mpByModel = new Map<string, typeof s.modelPrices>();
-    for (const mp of s.modelPrices) {
-      if (!mpByModel.has(mp.model)) mpByModel.set(mp.model, []);
-      mpByModel.get(mp.model)!.push(mp);
-    }
-    for (const [model, mps] of mpByModel) {
-      const hasWinner = mps.some((mp) => mp.isWinnerPrice || mp.isWinnerLeadTime);
-      const hasPrice = hasWinner || mps.some((mp) => toNumber(mp.sellPrice) > 0);
-      if (hasPrice) modelsWithNewPrice.add(model);
-    }
-  }
-
-  products.forEach((product) => {
-    if (modelsWithNewPrice.has(product.model)) return;
-    const seriesName = product.series || "Other Models";
-    const defaultQuote =
-      product.supplierQuotes && product.supplierQuotes.length > 0
-        ? product.supplierQuotes[0]
-        : null;
-    // ListPrice 优先：比价任务写入的产品标准售价；无则回退最低有效报价
-    const ownListPrice = product.listPrice != null ? toNumber(product.listPrice) : null;
-
-    const index = ensureGroup(seriesName.toLowerCase(), seriesName);
-    groups[index].products.push({
-      id: product.productId,
-      name: product.productName,
-      model: product.model,
-      description: product.description || null,
-      unit: product.unit,
-      price: ownListPrice ?? (defaultQuote ? toNumber(defaultQuote.sellPrice) : 0),
-      quoteId: defaultQuote?.quoteId || "",
-      moq: defaultQuote?.moq ?? 1,
-      leadTime: defaultQuote?.leadTime ?? null,
-      categoryId: product.categoryId,
-      brandId: product.brandId,
-      seriesName: product.series || null,
-      seriesDesc: null,
-    });
-  });
 
   // Product 展示信息映射（不限上架状态）：供 ModelPrice 行通过 model 关联
   // 回填真实 Name/Description（价格模板无 Name 列时 productName 回退为型号）
@@ -151,7 +100,8 @@ function buildSeriesGroups(
       groups[index].seriesDesc = row.description || null;
     }
 
-    // 收集该分组已存在的 model（来自旧 Product），避免与新 ModelPrice 重复
+    // 同一分组可能由多条 seriesRow 汇总（如多个系列同名 / 特殊类目 "(Others)"），
+    // 收集已展示的 model，避免同一型号在本组内重复输出
     const existingModels = new Set(groups[index].products.map((p) => p.model));
 
     // 同一 model 可能有多条 mp（产品表 base 行 + 价格表 winner 行）：
@@ -165,23 +115,39 @@ function buildSeriesGroups(
     }
 
     for (const [model, mps] of mpByModel) {
-      // 同一 model 已由旧 Product 提供（含 quoteId 可加购），跳过新 ModelPrice 避免重复
+      // 同一分组内该 model 已输出过（来自前一条 seriesRow），跳过避免重复
       if (existingModels.has(model)) continue;
 
       let displayMps: typeof mps;
       if (!compareEnabled) {
         // Run Compare 停止状态：不加载比价价格，只取产品表 base 行（quoteKey 前缀 base|）的 Unit Price；
-        // 价格表行（winner 或非 winner）一律不参与展示
-        displayMps = mps.filter(
-          (mp) => (mp.quoteKey || "").startsWith("base|") && toNumber(mp.sellPrice) > 0
-        );
+        // 价格表行（winner 或非 winner）一律不参与展示。价格为 0 也保留，前台展示为询价。
+        displayMps = mps.filter((mp) => (mp.quoteKey || "").startsWith("base|"));
       } else {
         const winnerMps = mps.filter((mp) => mp.isWinnerPrice || mp.isWinnerLeadTime);
         if (winnerMps.length > 0) {
+          // 有价格表上线 → 只展示比价优胜行（最低价 / 最快交期）
           displayMps = winnerMps;
         } else {
-          displayMps = mps.filter((mp) => toNumber(mp.sellPrice) > 0);
+          // 无优胜行：优先取有价的价格表行（单个价格表上线、比价尚未运行时），
+          // 否则回退产品表 base 行（0 价同样保留，展示为询价）
+          const pricedTableRows = mps.filter(
+            (mp) => !(mp.quoteKey || "").startsWith("base|") && toNumber(mp.sellPrice) > 0
+          );
+          if (pricedTableRows.length > 0) {
+            displayMps = [
+              pricedTableRows.reduce((lo, cur) =>
+                toNumber(cur.sellPrice) < toNumber(lo.sellPrice) ? cur : lo
+              ),
+            ];
+          } else {
+            displayMps = mps.filter((mp) => (mp.quoteKey || "").startsWith("base|"));
+          }
         }
+      }
+      // 兜底：既无优胜行、无有价价格表行，也无产品表 base 行时，取一条有价行
+      if (displayMps.length === 0) {
+        displayMps = mps.filter((mp) => toNumber(mp.sellPrice) > 0).slice(0, 1);
       }
       if (displayMps.length === 0) continue;
 
@@ -223,27 +189,15 @@ function buildSeriesGroups(
 
 /**
  * 获取指定类目+品牌下的所有商品并按系列分组（内部共享实现）
- * 合并两个数据源：
- *   1) 旧模型 Product + SupplierQuote（取每个产品最低有效报价）
- *   2) 新模型 Series + ModelPrice（isActive 且 on_sale）
- * 按系列名（小写）合并：旧产品组保持首次出现顺序，Series 表中的系列
- * （含暂无型号的空系列）依次追加，保证系列结构始终完整展示。
+ * 数据源：Series + ModelPrice（isActive 且 on_sale），Product 仅用于回填展示信息。
+ * 系列结构完整展示：Series 表中的系列（含暂无型号的空系列）依次输出。
  */
 export async function getSeriesGroupsForCategoryBrand(
   categoryId: string,
   brandId: string
 ): Promise<SeriesGroup[]> {
-  // 四条查询互相独立，并行发出
-  const [products, seriesRows, productInfoRows, specialMpRows] = await Promise.all([
-    prisma.product.findMany({
-      where: {
-        categoryId,
-        brandId,
-        status: "on_sale",
-      },
-      include: productInclude,
-      orderBy: [{ series: "asc" }, { sortOrder: "asc" }],
-    }),
+  // 三条查询互相独立，并行发出
+  const [seriesRows, productInfoRows, specialMpRows] = await Promise.all([
     prisma.series.findMany({
       where: { categoryId, brandId, isActive: true },
       select: seriesSelect,
@@ -276,7 +230,7 @@ export async function getSeriesGroupsForCategoryBrand(
     effectiveSeriesRows = [
       ...seriesRows,
       {
-        seriesName: "", // 空名称 → buildSeriesGroups 会跳过（第 126 行 `if (!name) continue`）
+        seriesName: "", // 空名称 → 归入 "(Others)" 分组
         slug: "",
         description: null,
         categoryId,
@@ -286,16 +240,7 @@ export async function getSeriesGroupsForCategoryBrand(
     ];
   }
 
-  // 规则：Product 独有 model（ModelPrice 表无对应价格行）不得上线展示
-  // 从 ModelPrice 相关结果（Series.modelPrices + specialMpRows）提取全部有价格的 model 集合
-  const modelsWithPrice = new Set<string>();
-  for (const s of effectiveSeriesRows) {
-    for (const mp of s.modelPrices) modelsWithPrice.add(mp.model);
-  }
-  // 过滤掉 Product 里不在 ModelPrice 集合中的行
-  const filteredProducts = products.filter((p) => modelsWithPrice.has(p.model));
-
-  return buildSeriesGroups(filteredProducts, effectiveSeriesRows, productInfoRows, await isPriceCompareEnabled());
+  return buildSeriesGroups(effectiveSeriesRows, productInfoRows, await isPriceCompareEnabled());
 }
 
 /**
@@ -312,12 +257,7 @@ export async function getSeriesGroupsForCategoryBrands(
 
   const compareEnabled = await isPriceCompareEnabled();
 
-  const [products, seriesRows, productInfoRows, specialMpRows] = await Promise.all([
-    prisma.product.findMany({
-      where: { categoryId, brandId: { in: brandIds }, status: "on_sale" },
-      include: productInclude,
-      orderBy: [{ series: "asc" }, { sortOrder: "asc" }],
-    }),
+  const [seriesRows, productInfoRows, specialMpRows] = await Promise.all([
     prisma.series.findMany({
       where: { categoryId, brandId: { in: brandIds }, isActive: true },
       select: seriesSelect,
@@ -347,16 +287,14 @@ export async function getSeriesGroupsForCategoryBrands(
   const buckets = new Map<
     string,
     {
-      products: ProductRow[];
       seriesRows: SeriesRow[];
       infoRows: ProductInfoRow[];
       specialMps: typeof specialMpRows;
     }
   >();
   for (const brandId of brandIds) {
-    buckets.set(brandId, { products: [], seriesRows: [], infoRows: [], specialMps: [] });
+    buckets.set(brandId, { seriesRows: [], infoRows: [], specialMps: [] });
   }
-  for (const p of products) buckets.get(p.brandId)?.products.push(p);
   for (const s of seriesRows) buckets.get(s.brandId)?.seriesRows.push(s);
   for (const info of productInfoRows) buckets.get(info.brandId)?.infoRows.push(info);
   for (const mp of specialMpRows) if (mp.brandId) buckets.get(mp.brandId)?.specialMps.push(mp);
@@ -377,13 +315,7 @@ export async function getSeriesGroupsForCategoryBrands(
         } as unknown as SeriesRow,
       ];
     }
-    // 规则：Product 独有 model（ModelPrice 表无对应价格行）不得上线展示
-    const modelsWithPrice = new Set<string>();
-    for (const s of effectiveSeriesRows) {
-      for (const mp of s.modelPrices) modelsWithPrice.add(mp.model);
-    }
-    const filteredProducts = bucket.products.filter((p) => modelsWithPrice.has(p.model));
-    result.set(brandId, buildSeriesGroups(filteredProducts, effectiveSeriesRows, bucket.infoRows, compareEnabled));
+    result.set(brandId, buildSeriesGroups(effectiveSeriesRows, bucket.infoRows, compareEnabled));
   }
   return result;
 }

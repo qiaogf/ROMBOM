@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
 import { decimalToNumber } from "@/lib/price";
 import { isValidIdFormat } from "@/lib/security";
-import { isInStock, resolveSingleSelfOrder } from "./shared";
+import { isInStock } from "./shared";
 import { addToCart, addToCartByModelPrice } from "./add";
 
 /** ModelPrice 路径伪条目价格行（字段与 CartItemRelationsInput["modelPrice"] 对齐） */
@@ -87,10 +87,14 @@ export async function getModelPriceForGuest(
     if (mp.status !== "on_sale") {
       return { success: false, message: "Product is not on sale" };
     }
+    // 售价为 0 的型号为询价商品：不可加购
+    if (!(Number(mp.sellPrice) > 0)) {
+      return { success: false, message: "Price on request. Please contact us for a quote." };
+    }
     if (!isInStock(mp)) {
       return { success: false, message: "Product is currently out of stock" };
     }
-    const selfOrder = await resolveSingleSelfOrder(modelPriceId);
+    const selfOrder = mp.selfOrder === true;
     return {
       success: true,
       message: "OK",

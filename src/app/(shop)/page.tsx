@@ -1,41 +1,84 @@
 import type { Metadata } from "next";
-import { LazyCabinetDiagram, LazyDistributionDiagram } from "@/components/cabinet/LazyCabinetDiagrams";
 import ProductionLineHero from "@/components/home/ProductionLineHero";
+import { MarkdownBody } from "@/components/markdown/MarkdownBody";
+import { getHeroHotspotSections } from "@/app/actions/hotspots/public";
+import { getPage } from "@/lib/content";
+
+const homeTitle = "Flexible Automation Production Line";
+const homeDescription =
+  "Flexible automation line: robots, CNC, conveyors, fluid power and sensors. Hover a station to browse brands and series, then jump to its category.";
 
 export const metadata: Metadata = {
-  title: "Electrical Cabinet Solution — Control & Power Distribution Cabinets",
-  description:
-    "Typical electrical control cabinet and LV power distribution cabinet design per IEC 61439, GB/T 7251.1-2023, GB/T 7251.2-2023 and GB 50171-2012: DCS, PLC, communication, drive cabinets plus incoming, metering, compensation and outgoing switchgear.",
+  title: homeTitle,
+  description: homeDescription,
   alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    locale: "en_US",
+    siteName: "MROBOM-TECH",
+    url: "/",
+    title: `${homeTitle} | MROBOM-TECH`,
+    description: homeDescription,
+    images: [
+      {
+        url: "/og-image.png",
+        type: "image/png",
+        width: 1200,
+        height: 630,
+        alt: "MROBOM-TECH flexible automation production line",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${homeTitle} | MROBOM-TECH`,
+    description: homeDescription,
+    images: [{ url: "/og-image.png", alt: "MROBOM-TECH flexible automation production line" }],
+  },
 };
 
-const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+const siteUrl = "https://mrobom.com";
 
+// 首页内容由 Hotspot Manager 实时驱动（上下线/改名/改菜单需立即生效），
+// 因此禁用静态预渲染，避免构建期快照导致后台改动要等 revalidate 周期。
+export const dynamic = "force-dynamic";
 
-export default function RootPage() {
+export default async function RootPage() {
+  // Load all online hotspot images (ordered by upload time) + editable homepage intro
+  const [heroSections, homepage] = await Promise.all([
+    getHeroHotspotSections(),
+    getPage("homepage"),
+  ]);
+
+  // 首页锚导航：Markdown 中若已写 `[..](#section-..)` 链接则以其为准，
+  // 否则按当前板块自动生成原生锚链接（保证开箱即可跳转）
+  const sectionAnchors = heroSections.map((section) => section.anchor);
+  const hasCustomNav = /\]\(#[^)]+\)/.test(homepage.value);
+
   const jsonLd = [
     {
       "@context": "https://schema.org",
       "@type": "WebSite",
-      name: "Global-TECH",
+      name: "MROBOM-TECH",
       url: siteUrl,
+      inLanguage: "en",
       description: "Cross-Border MRO Industrial Supply Platform",
       potentialAction: {
-        "@type": "SearchAction",
-        target: {
-          "@type": "EntryPoint",
-          urlTemplate: `${siteUrl}/search?q={search_term_string}`,
-        },
-        "query-input": "required name=search_term_string",
+        "@type": "EntryPoint",
+        urlTemplate: `${siteUrl}/search?q={search_term_string}`,
       },
+      "query-input": "required name=search_term_string",
     },
     {
       "@context": "https://schema.org",
       "@type": "Organization",
-      name: "Global-TECH",
+      name: "MROBOM-TECH",
+      legalName: "MROBOM-TECH",
       url: siteUrl,
+      logo: `${siteUrl}/og-image.png`,
+      image: `${siteUrl}/og-image.png`,
       description:
-        "Premium cross-border MRO industrial supply platform. Source industrial parts, automation components, and MRO products from trusted suppliers worldwide.",
+        "Automation components, electrical parts, fluid power and sensors from trusted global manufacturers.",
     },
   ];
 
@@ -50,29 +93,73 @@ export default function RootPage() {
       ))}
       <div className="h-0.5 bg-amber-400 shrink-0"></div>
 
-      <div className="px-3 sm:px-4 py-6 text-left">
-        <div className="border border-slate-200 rounded bg-white overflow-hidden">
-          <div className="px-3 py-2 text-[13px] font-semibold text-slate-700 border-b border-slate-200 bg-slate-50/60">
-            Flexible Automation
-          </div>
-          <ProductionLineHero />
-        </div>
+      <div className="px-3 sm:px-4 py-6 text-left scroll-smooth">
+        {/* 所有展示图统一由 Hotspot Manager 上下线：无已上线图片时显示欢迎词 */}
+        {heroSections.length > 0 ? (
+          <div className="flex flex-col">
+            {/* 视觉隐藏的页面主标题：图片展示时不占版面，但为搜索引擎提供唯一 H1 */}
+            <h1 className="sr-only">
+              Flexible Automation Production Line — MROBOM-TECH Industrial MRO Supply
+            </h1>
 
-        <div className="mt-12 border border-slate-200 rounded bg-white overflow-hidden">
-          <div className="px-3 py-2 text-[13px] font-semibold text-slate-700 border-b border-slate-200 bg-slate-50/60">
-            Electrical Control Cabinet
-          </div>
-          <LazyCabinetDiagram />
-        </div>
-
-        <div className="mt-12">
-          <div className="border border-slate-200 rounded bg-white overflow-hidden">
-            <div className="px-3 py-2 text-[13px] font-semibold text-slate-700 border-b border-slate-200 bg-slate-50/60">
-              Power Distribution Cabinet
+            {/* 静态业务介绍 + 页内锚导航（服务端渲染，运营可在 Admin → Content → Homepage 维护） */}
+            <div className="mb-6 rounded border border-slate-200 bg-white px-4 py-4 sm:px-6">
+              <MarkdownBody content={homepage.value} validAnchors={sectionAnchors} />
+              {!hasCustomNav && (
+                <nav aria-label="Homepage sections" className="mt-4 border-t border-slate-200 pt-3">
+                  <ul className="flex flex-wrap gap-2">
+                    {heroSections.map((section) => (
+                      <li key={section.anchor}>
+                        <a
+                          href={`#${section.anchor}`}
+                          className="inline-block rounded-full border border-green-700 px-3 py-1 text-[12px] font-semibold text-green-800 hover:bg-green-50"
+                        >
+                          {section.name}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </nav>
+              )}
             </div>
-            <LazyDistributionDiagram />
+
+            {heroSections.map((section, i) => (
+              <section
+                key={section.imageId}
+                id={section.anchor}
+                aria-labelledby={`${section.anchor}-title`}
+                className="mb-6 scroll-mt-4"
+              >
+                <h2
+                  id={`${section.anchor}-title`}
+                  className="mb-2 text-lg font-semibold text-slate-800 sm:text-xl"
+                >
+                  {section.name}
+                </h2>
+                <div className="border border-slate-200 rounded bg-white overflow-hidden">
+                  <ProductionLineHero
+                    priority={i === 0}
+                    alt={section.name}
+                    dbData={{
+                      imagePath: section.imagePath,
+                      width: section.width || 1600,
+                      height: section.height || 900,
+                      groups: section.groups,
+                    }}
+                  />
+                </div>
+              </section>
+            ))}
           </div>
-        </div>
+        ) : (
+          <div className="flex min-h-[60vh] items-center justify-center border border-slate-200 rounded bg-gradient-to-b from-white to-slate-50 px-6 py-16">
+            <div className="max-w-xl text-center">
+              <h1 className="font-logo text-4xl tracking-wider text-green-800 sm:text-5xl">
+                Welcome to MROBOM-TECH!
+              </h1>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -4,13 +4,13 @@
 
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
-import type { CartActionResult, CartWithItems, CartItemWithProduct } from "./types";
+import type { CartActionResult } from "./types";
 import {
   validateItemId,
   validateQuantity,
   calcTotals,
   serializeCartDecimals,
-  resolveCartSelfOrder,
+  reloadCartInTx,
 } from "./shared";
 
 export async function updateCartItem(itemId: string, quantity: number): Promise<CartActionResult> {
@@ -20,7 +20,7 @@ export async function updateCartItem(itemId: string, quantity: number): Promise<
     }
 
     if (!validateQuantity(quantity)) {
-      return { success: false, message: "Quantity must be a positive integer (1-999)" };
+      return { success: false, message: "Quantity must be a positive integer (1-9999)" };
     }
 
     const customerId = await getCurrentUserId();
@@ -56,18 +56,7 @@ export async function updateCartItem(itemId: string, quantity: number): Promise<
         data: { quantity },
       });
 
-      const updatedCart = await tx.cart.findFirst({
-        where: { customerId },
-        include: {
-          items: {
-            include: {
-              product: { include: { category: true } },
-              supplierQuote: true,
-              modelPrice: true,
-            },
-          },
-        },
-      }) as unknown as CartWithItems;
+      const updatedCart = await reloadCartInTx(tx, customerId);
 
       const { totalQuantity, totalAmount } = calcTotals(updatedCart?.items ?? []);
 
@@ -80,9 +69,6 @@ export async function updateCartItem(itemId: string, quantity: number): Promise<
       };
     })) as CartActionResult;
 
-    if (txResult.success && txResult.cart) {
-      await resolveCartSelfOrder(txResult.cart.items as unknown as CartItemWithProduct[]);
-    }
     return txResult;
   } catch (error) {
     console.error("Update cart item error:", error);

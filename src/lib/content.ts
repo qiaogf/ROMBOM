@@ -2,18 +2,18 @@ import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 
 /**
- * Site content (About / Terms)
+ * Site content (About / Terms / Homepage)
  *
- * - Edited in /admin/content, rendered on /about and /terms
+ * - Edited in /admin/content, rendered on /about, /terms and the home page intro
  * - Falls back to the built-in English copy when the DB read fails or the value is empty (never 500)
  * - Cache tag: `page-${key}`, invalidated by savePage
  */
 
-export const CONTENT_KEYS = ["about", "terms"] as const;
+export const CONTENT_KEYS = ["about", "terms", "homepage"] as const;
 export type ContentKey = (typeof CONTENT_KEYS)[number];
 
 export function isContentKey(value: string | null | undefined): value is ContentKey {
-  return value === "about" || value === "terms";
+  return value === "about" || value === "terms" || value === "homepage";
 }
 
 const DEFAULT_ABOUT = `MROBOM supplies production MRO (Maintenance, Repair & Operations) and BOM (Bill of Materials) materials to customers worldwide, together with a broad portfolio of service solutions.
@@ -222,9 +222,16 @@ These Terms and related sales contracts are governed by the laws of the People's
 
 We may revise these Terms by publishing an updated version with an effective date; revisions do not affect orders confirmed before that date. If a clause is held invalid or unenforceable, the remaining clauses stay in full force. These Terms, together with the quotation, proforma invoice, order confirmation and packing list, form the entire agreement and supersede prior oral or written arrangements. You may not assign contractual rights without our written consent; we may assign this agreement in a merger, acquisition or business transfer with prior notice. Notice sent to the registered contact email counts as valid delivery. Failure to enforce any provision does not waive that right.`;
 
+const DEFAULT_HOMEPAGE = `MROBOM-TECH supplies production MRO (Maintenance, Repair & Operations) and BOM (Bill of Materials) materials for automated manufacturing lines — robots, CNC machining cells, conveyors, fluid power, electrical distribution and machine vision.
+
+Each station below is a live product entrance. Open a station to browse the brands, products, series and models we stock, then add the exact part number to your cart.
+
+We quote against the manufacturer datasheet, ship from factories, authorised channels and confirmed stock, and reply to enquiries within one business day.`;
+
 export const DEFAULT_CONTENT: Record<ContentKey, string> = {
   about: DEFAULT_ABOUT,
   terms: DEFAULT_TERMS,
+  homepage: DEFAULT_HOMEPAGE,
 };
 
 interface PageContent {

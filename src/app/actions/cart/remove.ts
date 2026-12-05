@@ -4,12 +4,12 @@
 
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
-import type { CartActionResult, CartWithItems, CartItemWithProduct } from "./types";
+import type { CartActionResult } from "./types";
 import {
   validateItemId,
   calcTotals,
   serializeCartDecimals,
-  resolveCartSelfOrder,
+  reloadCartInTx,
 } from "./shared";
 
 export async function removeFromCart(itemId: string): Promise<CartActionResult> {
@@ -42,22 +42,11 @@ export async function removeFromCart(itemId: string): Promise<CartActionResult> 
       // 删除该条目后，若购物车已空，则把 Cart 记录本身一并删除（不残留空购物车）
       const remainingCount = await tx.cartItem.count({ where: { cartId: cartItem.cartId } });
 
-      let updatedCart: CartWithItems | null = null;
+      let updatedCart: Awaited<ReturnType<typeof reloadCartInTx>> = null;
       if (remainingCount === 0) {
         await tx.cart.delete({ where: { cartId: cartItem.cartId } });
       } else {
-        updatedCart = (await tx.cart.findFirst({
-          where: { customerId },
-          include: {
-            items: {
-              include: {
-                product: { include: { category: true } },
-                supplierQuote: true,
-                modelPrice: true,
-              },
-            },
-          },
-        })) as CartWithItems | null;
+        updatedCart = await reloadCartInTx(tx, customerId);
       }
 
       const { totalQuantity, totalAmount } = updatedCart
@@ -73,9 +62,6 @@ export async function removeFromCart(itemId: string): Promise<CartActionResult> 
       };
     })) as CartActionResult;
 
-    if (txResult.success && txResult.cart) {
-      await resolveCartSelfOrder(txResult.cart.items as unknown as CartItemWithProduct[]);
-    }
     return txResult;
   } catch (error) {
     console.error("Remove from cart error:", error);
@@ -109,9 +95,6 @@ export async function clearCart(): Promise<CartActionResult> {
       };
     })) as CartActionResult;
 
-    if (txResult.success && txResult.cart) {
-      await resolveCartSelfOrder(txResult.cart.items as unknown as CartItemWithProduct[]);
-    }
     return txResult;
   } catch (error) {
     console.error("Clear cart error:", error);

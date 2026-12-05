@@ -9,8 +9,6 @@ import { toNumber, serializeDecimals } from "../shared";
 import { generateSalesOrderNumber, withOrderNumberRetry } from "./create-shared";
 import { isPurchasableLeadtime } from "@/lib/cart-display";
 import { computeLockExpiry, reserveStockForItems } from "@/lib/order-lock";
-import { resolveCartSelfOrder } from "@/app/actions/cart/shared";
-import type { CartItemWithProduct } from "@/app/actions/cart/types";
 
 /**
  * 从购物车直接创建订单（状态 ordered / 已提交）
@@ -37,7 +35,7 @@ export async function createOrderFromCart(): Promise<OrderActionResult> {
           include: {
             product: true,
             supplierQuote: true,
-            modelPrice: { include: { importBatch: { select: { selfOrderAll: true } } } },
+            modelPrice: true,
           },
         },
       },
@@ -91,8 +89,7 @@ export async function createOrderFromCart(): Promise<OrderActionResult> {
 
     if (subtotal <= 0) return { success: false, message: "Invalid order amount" };
 
-    // ── Self：与购物车展示同一套判定（含按品类+型号回查产品文件的开关） ──
-    await resolveCartSelfOrder(cart.items as unknown as CartItemWithProduct[]);
+    // ── Self：只看型号行自身 selfOrder（与购物车展示同一口径） ──
     const needsManualConfirm = (item: (typeof cart.items)[number]) =>
       !!item.modelPrice && item.modelPrice.selfOrder !== true;
     const requiresManualConfirm = cart.items.some(needsManualConfirm);

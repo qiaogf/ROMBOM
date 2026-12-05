@@ -14,7 +14,7 @@ const inter = localFont({
   variable: "--font-inter",
 });
 
-// 本地 Bebas Neue（仅 400 字重，latin 子集）— 用于左上角 Global-TECH 站点标识
+// 本地 Bebas Neue（仅 400 字重，latin 子集）— 用于左上角 MROBOM-TECH 站点标识
 const bebasNeue = localFont({
   src: "../../public/fonts/bebas-neue/bebas-neue-regular.woff2",
   weight: "400",
@@ -22,49 +22,50 @@ const bebasNeue = localFont({
   variable: "--font-bebas",
 });
 
-const siteUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+const siteUrl = "https://mrobom.com";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: "Global-TECH - Cross-Border MRO Industrial Supply",
-    template: "%s | Global-TECH",
+    default: "MROBOM-TECH - Cross-Border MRO Industrial Supply",
+    template: "%s | MROBOM-TECH",
   },
   description:
-    "Global-TECH - Premium cross-border MRO industrial supply platform. Source industrial parts, automation components, and MRO products from trusted suppliers worldwide.",
+    "MROBOM-TECH supplies automation components, electrical parts, fluid power and sensors from trusted global manufacturers — cross-border MRO sourcing made simple.",
   keywords: [
+    "MROBOM-TECH",
     "MRO",
     "industrial supply",
-    "cross-border",
-    "automation",
-    "Siemens",
+    "cross-border sourcing",
+    "automation components",
     "industrial parts",
     "B2B marketplace",
   ],
-  authors: [{ name: "Global-TECH" }],
+  authors: [{ name: "MROBOM-TECH" }],
   openGraph: {
     type: "website",
     locale: "en_US",
     url: siteUrl,
-    siteName: "Global-TECH",
-    title: "Global-TECH - Cross-Border MRO Industrial Supply",
+    siteName: "MROBOM-TECH",
+    title: "MROBOM-TECH - Cross-Border MRO Industrial Supply",
     description:
-      "Premium cross-border MRO industrial supply platform. Source industrial parts, automation components, and MRO products from trusted suppliers worldwide.",
+      "Automation components, electrical parts, fluid power and sensors from trusted global manufacturers.",
     images: [
       {
         url: "/og-image.png",
+        type: "image/png",
         width: 1200,
         height: 630,
-        alt: "Global-TECH - Cross-Border MRO Industrial Supply",
+        alt: "MROBOM-TECH - Cross-Border MRO Industrial Supply",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Global-TECH - Cross-Border MRO Industrial Supply",
+    title: "MROBOM-TECH - Cross-Border MRO Industrial Supply",
     description:
-      "Premium cross-border MRO industrial supply platform. Source industrial parts, automation components, and MRO products from trusted suppliers worldwide.",
-    images: ["/og-image.png"],
+      "Automation components, electrical parts, fluid power and sensors from trusted global manufacturers.",
+    images: [{ url: "/og-image.png", alt: "MROBOM-TECH" }],
   },
   robots: {
     index: true,
@@ -76,7 +77,8 @@ export const metadata: Metadata = {
       "max-snippet": -1,
     },
   },
-  icons: { icon: "/favicon.ico", apple: "/favicon.ico" },
+  // 图标由 app/favicon.ico 自动注入；此处只声明 apple-touch-icon，避免重复输出 rel="icon"
+  icons: { apple: "/favicon.ico" },
 };
 
 export const viewport: Viewport = {

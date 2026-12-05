@@ -13,7 +13,17 @@ import rehypeSlug from "rehype-slug";
  * the fields we need are forwarded to avoid leaking node="[object Object]" into the HTML.
  */
 
-export function MarkdownBody({ content }: { content: string }) {
+export function MarkdownBody({
+  content,
+  validAnchors,
+}: {
+  content: string;
+  /**
+   * 允许的页内锚点（不含 #）。传入后，指向不存在板块的 `#anchor` 链接会被降级为纯文本，
+   * 用于首页：删除板块后自动清理无效锚链接，避免死链。
+   */
+  validAnchors?: string[];
+}) {
   return (
     <div className="text-[13px] text-slate-600">
       <ReactMarkdown
@@ -37,17 +47,23 @@ export function MarkdownBody({ content }: { content: string }) {
           strong: ({ children }) => (
             <strong className="font-semibold text-emerald-700">{children}</strong>
           ),
-          a: ({ children, href, title }) => (
-            <a
-              href={href}
-              title={title}
-              className="text-emerald-700 underline underline-offset-2 hover:text-emerald-800"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {children}
-            </a>
-          ),
+          a: ({ children, href, title }) => {
+            const isAnchor = Boolean(href && href.startsWith("#"));
+            // 首页：锚点目标板块不存在时降级为纯文本（无死链）
+            if (isAnchor && validAnchors && !validAnchors.includes(href!.slice(1))) {
+              return <span className="text-slate-500">{children}</span>;
+            }
+            return (
+              <a
+                href={href}
+                title={title}
+                className="text-emerald-700 underline underline-offset-2 hover:text-emerald-800"
+                {...(isAnchor ? {} : { target: "_blank", rel: "noopener noreferrer" })}
+              >
+                {children}
+              </a>
+            );
+          },
           ul: ({ children }) => (
             <ul className="mb-4 list-disc space-y-1.5 pl-5 leading-7">{children}</ul>
           ),

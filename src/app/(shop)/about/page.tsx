@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getPage } from "@/lib/content";
 import { MarkdownBody } from "@/components/markdown/MarkdownBody";
 
-const SITE_URL = "https://www.mrobom.com";
+const SITE_URL = "https://mrobom.com";
 
 export const revalidate = 86400;
 

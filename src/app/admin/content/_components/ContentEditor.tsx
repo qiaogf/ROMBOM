@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useRouter } from "next/navigation";
 import { MarkdownBody } from "@/components/markdown/MarkdownBody";
 import { savePage } from "@/app/actions/admin/content";
+import type { HomepageAnchor } from "@/app/actions/admin/hotspots";
 import type { ContentKey } from "@/lib/content";
 
 type TabData = { value: string };
@@ -11,6 +12,7 @@ type TabData = { value: string };
 const TABS: { key: ContentKey; label: string }[] = [
   { key: "about", label: "About" },
   { key: "terms", label: "Terms" },
+  { key: "homepage", label: "Homepage" },
 ];
 
 const PREVIEW_STORAGE_KEY = "mrobom-content-preview-collapsed";
@@ -18,19 +20,24 @@ const PREVIEW_STORAGE_KEY = "mrobom-content-preview-collapsed";
 export function ContentEditor({
   initialTab,
   initial,
+  anchors,
 }: {
   initialTab: ContentKey;
   initial: Record<ContentKey, TabData>;
+  /** 首页各板块的可用锚点，可在 Homepage 标签下点击插入 */
+  anchors: HomepageAnchor[];
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<ContentKey>(initialTab);
   const [values, setValues] = useState<Record<ContentKey, string>>({
     about: initial.about.value,
     terms: initial.terms.value,
+    homepage: initial.homepage.value,
   });
   const [savedValues, setSavedValues] = useState<Record<ContentKey, string>>({
     about: initial.about.value,
     terms: initial.terms.value,
+    homepage: initial.homepage.value,
   });
   const [collapsed, setCollapsed] = useState(false);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -253,7 +260,7 @@ export function ContentEditor({
               {status === "saving" ? "Saving" : status === "saved" ? "Saved" : "Save"}
             </button>
             <a
-              href={`/${tab}`}
+              href={tab === "homepage" ? "/" : `/${tab}`}
               target="_blank"
               rel="noopener noreferrer"
               className="px-3 py-1.5 text-[13px] font-semibold text-green-700 border border-green-700 rounded hover:bg-green-50"
@@ -267,6 +274,39 @@ export function ContentEditor({
               <span className="text-[12px] text-amber-600">Unsaved changes</span>
             )}
           </div>
+
+          {/* Homepage: available section anchors (kept in sync with Hotspot Manager images) */}
+          {tab === "homepage" && (
+            <div className="mt-3 rounded border border-slate-200 bg-white p-2 text-[12px]">
+              <div className="mb-1 font-semibold text-slate-700">
+                Section anchors — click to insert a nav link
+              </div>
+              {anchors.length === 0 ? (
+                <div className="text-slate-400">
+                  No online hotspot images yet. Upload images in Hotspot Manager to get anchors.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {anchors.map((item) => (
+                    <button
+                      key={item.anchor}
+                      type="button"
+                      onClick={() => insertBlock(`- [${item.name}](#${item.anchor})\n`)}
+                      title={`Insert #${item.anchor}`}
+                      className="rounded border border-slate-300 bg-slate-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-green-600 hover:bg-green-50"
+                    >
+                      {item.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="mt-1 text-[11px] text-slate-500">
+                Section IDs come from the image names in Hotspot Manager, so renaming or deleting an
+                image changes its anchor. Links whose target no longer exists are rendered as plain
+                text on the live site.
+              </div>
+            </div>
+          )}
 
           {/* Markdown cheatsheet */}
           <div className="mt-3 rounded border border-slate-200 bg-slate-50 p-2 text-[12px] text-slate-600">
@@ -296,7 +336,10 @@ export function ContentEditor({
                 <span className="text-[11px] text-slate-400">{TABS.find((t) => t.key === tab)?.label}</span>
               </div>
               <div className="h-[70vh] overflow-y-auto p-4">
-                <MarkdownBody content={value} />
+                <MarkdownBody
+                  content={value}
+                  validAnchors={tab === "homepage" ? anchors.map((a) => a.anchor) : undefined}
+                />
               </div>
             </div>
           </section>

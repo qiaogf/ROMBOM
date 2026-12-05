@@ -1,596 +1,408 @@
 "use client";
 
-import { useState, type MouseEvent } from "react";
+/**
+ * 首页主视觉：一张整图 + 隐形热区。
+ * · 图片与热点数据全部来自 Hotspot Manager（DB），无静态兜底
+ * · 菜单层级（4 级，由热点 Priority 决定前两级顺序）
+ *     BRAND_FIRST  : Brand → Product → Series → Model
+ *     PRODUCT_FIRST: Product → Brand → Series → Model
+ * · PC（hover 精确指针）：悬停热区 → 级联面板（向左展开时整列反向）；悬停型号 = 加购
+ * · 手机 / 触屏：点击热区 → 底部抽屉，各列从左往右逐级展开（不占满行），末级型号点击加购；
+ *   无顶部栏与返回/关闭按钮，点非菜单区域即关闭，图片不变暗
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { useCart } from "@/components/cart/CartProvider";
+import type {
+  PublicMenuGroup as MenuGroup,
+  PublicMenuNode,
+} from "@/app/actions/hotspots/public";
 
-/** 12 类产品各用一套明显区分的颜色：line = 引线/边框，tint = 名称框填充，text = 文字 */
-type Accent =
-  | "blue"
-  | "violet"
-  | "fuchsia"
-  | "emerald"
-  | "teal"
-  | "lime"
-  | "amber"
-  | "indigo"
-  | "orange"
-  | "cyan"
-  | "rose"
-  | "purple";
+// =================================================================
+// Props
+// =================================================================
 
-interface Palette {
-  line: string;
-  tint: string;
-  text: string;
+interface Props {
+  dbData: {
+    imagePath: string;
+    width: number;
+    height: number;
+    groups: MenuGroup[];
+  };
+  /** 图片替代文本（取板块名称，利于 SEO 与无障碍） */
+  alt?: string;
+  /** 首屏第一张图优先加载，其余懒加载 */
+  priority?: boolean;
 }
 
-const PALETTE: Record<Accent, Palette> = {
-  blue: { line: "#2563eb", tint: "#dbeafe", text: "#1e3a8a" },
-  violet: { line: "#7c3aed", tint: "#ede9fe", text: "#4c1d95" },
-  fuchsia: { line: "#c026d3", tint: "#fae8ff", text: "#701a75" },
-  emerald: { line: "#059669", tint: "#d1fae5", text: "#064e3b" },
-  teal: { line: "#0d9488", tint: "#ccfbf1", text: "#134e4a" },
-  lime: { line: "#65a30d", tint: "#ecfccb", text: "#365314" },
-  amber: { line: "#d97706", tint: "#fef3c7", text: "#78350f" },
-  indigo: { line: "#4f46e5", tint: "#e0e7ff", text: "#312e81" },
-  orange: { line: "#ea580c", tint: "#ffedd5", text: "#7c2d12" },
-  cyan: { line: "#0891b2", tint: "#cffafe", text: "#164e63" },
-  rose: { line: "#e11d48", tint: "#ffe4e6", text: "#881337" },
-  purple: { line: "#9333ea", tint: "#f3e8ff", text: "#581c87" },
-};
+// =================================================================
+// Constants
+// =================================================================
 
-interface PartLink {
-  label: string;
-  href: string;
+const DESKTOP_PANEL = "hidden [@media(hover:hover)_and_(pointer:fine)]:flex";
+const CLOSE_DELAY = 160;
+/** 单列限高（超出后列内滚动）；列宽自适应字符宽度，min/max 兜底 */
+const COL_MIN_W = 64;
+const COL_MAX_W = 200;
+const COL_MAX_H = 300;
+
+function hasHoverPointer(): boolean {
+  if (typeof window === "undefined") return true;
+  return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 }
 
-interface Callout {
-  id: string;
-  name: string;
-  href: string;
-  accent: Accent;
-  side: "left" | "right";
-  /** leader dot position on the device */
-  dot: [number, number];
-  /** 高亮圆角框中心，默认与 dot 相同；设备较长时可把框整体对齐本体 */
-  box?: [number, number];
-  /** hover hotspot radius over the device */
-  radius: number;
-  /** 产品本体轮廓多边形（"x,y x,y ..."，SVG viewBox 坐标，沿设备可见边缘描点） */
-  outline: string;
-  parts: PartLink[];
-}
-
-const VIEW_W = 2360;
-const VIEW_H = 1000;
-const IMG_X = 360;
-const IMG_Y = 36;
-const IMG_W = 1640;
-const IMG_H = 922;
-
-const PILL_H = 36;
-const PILL_RX = 9;
-const FONT = 19;
-const PILL_GAP = 4;
-const PART_STEP = PILL_H + PILL_GAP;
-
-const LEFT_DEV_X = 30;
-const LEFT_PART_X = 46;
-const RIGHT_DEV_X = 2030;
-const RIGHT_PART_X = 2014;
-
-const BAND_TOP = IMG_Y + 8;
-const BAND_BOTTOM = IMG_Y + IMG_H - 8;
-
-const IMG_SRC = "/images/line/hero-line-v23.webp";
-
-const CALLOUTS: Callout[] = [
-  /* ---------------- left column ---------------- */
-  {
-    id: "cnc",
-    name: "CNC Machining",
-    href: "/category/cnc-robot",
-    accent: "blue",
-    side: "left",
-    dot: [956, 258],
-    radius: 88,
-    outline: "902,189 953,177 1001,181 1011,201 1009,288 1014,315 1001,335 926,339 906,319 898,272 900,221",
-    parts: [
-      { label: "Lathe · Milling · Grinding", href: "/category/cnc-robot" },
-      { label: "5-Axis · Drill · Spindle", href: "/category/mechanical" },
-    ],
-  },
-  {
-    id: "sixaxis",
-    name: "Six-Axis Robot",
-    href: "/category/cnc-robot",
-    accent: "violet",
-    side: "left",
-    dot: [712, 312],
-    radius: 72,
-    outline: "673,270 705,262 728,274 736,310 752,321 748,345 734,389 714,395 677,393 665,349 667,310",
-    parts: [
-      { label: "6-Axis · Cobot · Reducer", href: "/category/cnc-robot" },
-      { label: "Servo · Encoder · Gripper", href: "/category/drive-fluid" },
-    ],
-  },
-  {
-    id: "assembly",
-    name: "Assembly Station",
-    href: "/category/cnc-robot",
-    accent: "fuchsia",
-    side: "left",
-    dot: [958, 478],
-    radius: 80,
-    outline: "892,423 919,411 939,431 963,415 993,407 1014,427 1010,482 1018,526 1006,560 888,560 876,502 880,455",
-    parts: [
-      { label: "Robot Assembly Cell", href: "/category/custom-repair" },
-      { label: "Dispenser · Screwdriver", href: "/category/mechanical" },
-    ],
-  },
-  {
-    id: "scara",
-    name: "SCARA Robot",
-    href: "/category/cnc-robot",
-    accent: "emerald",
-    side: "left",
-    dot: [711, 545],
-    radius: 70,
-    outline: "674,502 705,494 737,498 749,518 741,557 759,561 762,613 749,623 666,623 656,565 672,557 667,522",
-    parts: [
-      { label: "SCARA · Linear Module", href: "/category/mechanical" },
-      { label: "Vacuum · Pneumatic Gripper", href: "/category/drive-fluid" },
-    ],
-  },
-  {
-    id: "loading",
-    name: "Loading Conveyor",
-    href: "/category/mechanical",
-    accent: "teal",
-    side: "left",
-    dot: [534, 688],
-    box: [534, 731],
-    radius: 108,
-    outline: "439,648 614,623 629,640 626,670 618,835 598,835 597,686 508,714 505,824 486,822 484,725 444,710",
-    parts: [
-      { label: "Belt · Roller · Guide Rail", href: "/category/mechanical" },
-      { label: "Buffer · Stopper · Sensor", href: "/category/sensor-instrument" },
-    ],
-  },
-  {
-    id: "agv",
-    name: "AGV",
-    href: "/category/mechanical",
-    accent: "lime",
-    side: "left",
-    dot: [1113, 844],
-    radius: 80,
-    outline: "1047,801 1106,793 1178,801 1187,841 1184,876 1166,892 1059,894 1042,868 1039,829",
-    parts: [
-      { label: "AGV · AMR Chassis", href: "/category/mechanical" },
-      { label: "LiDAR · Battery · Drive", href: "/category/drive-fluid" },
-    ],
-  },
-
-  /* ---------------- right column ---------------- */
-  {
-    id: "delta",
-    name: "Delta Robot",
-    href: "/category/cnc-robot",
-    accent: "amber",
-    side: "right",
-    dot: [1683, 250],
-    box: [1693, 308],
-    radius: 125,
-    outline: "1606,189 1785,189 1788,211 1767,215 1769,427 1750,428 1748,230 1702,223 1734,302 1718,317 1695,270 1671,310 1639,310 1655,246 1617,223 1615,420 1598,418 1600,211",
-    parts: [
-      { label: "Delta · Spider Robot", href: "/category/cnc-robot" },
-      { label: "Vacuum Gripper · Tracking", href: "/category/sensor-instrument" },
-    ],
-  },
-  {
-    id: "conveyor",
-    name: "Conveyor Line",
-    href: "/category/mechanical",
-    accent: "indigo",
-    side: "right",
-    dot: [1462, 228],
-    box: [1457, 266],
-    radius: 108,
-    outline: "1319,246 1473,226 1595,222 1598,250 1596,308 1473,293 1323,309 1315,277",
-    parts: [
-      { label: "Oval Loop · Roller · Pallet", href: "/category/mechanical" },
-      { label: "Drive Motor · Reducer", href: "/category/drive-fluid" },
-    ],
-  },
-  {
-    id: "unloading",
-    name: "3D Printing",
-    href: "/category/cnc-robot",
-    accent: "orange",
-    side: "right",
-    dot: [1803, 534],
-    box: [1803, 581],
-    radius: 60,
-    outline: "1743,528 1863,528 1863,634 1743,634",
-    parts: [
-      { label: "FDM · SLA · SLS · SLM", href: "/category/cnc-robot" },
-      { label: "Filament · Resin · Powder", href: "/category/cnc-robot" },
-    ],
-  },
-  {
-    id: "vision",
-    name: "Vision Inspection",
-    href: "/category/sensor-instrument",
-    accent: "cyan",
-    side: "right",
-    dot: [1282, 392],
-    box: [1290, 402],
-    radius: 62,
-    outline: "1260,368 1302,362 1311,379 1305,398 1291,400 1297,429 1330,435 1335,457 1319,465 1274,460 1270,433 1280,400 1256,390",
-    parts: [
-      { label: "Camera · Lens · Ring Light", href: "/category/sensor-instrument" },
-      { label: "AI Inspection Software", href: "/category/control" },
-    ],
-  },
-  {
-    id: "fluid",
-    name: "Pneumatic & Hydraulic",
-    href: "/category/drive-fluid",
-    accent: "rose",
-    side: "right",
-    dot: [1544, 692],
-    radius: 95,
-    outline: "1455,608 1495,610 1498,671 1517,656 1599,652 1636,668 1637,741 1621,757 1519,758 1498,744 1495,776 1459,776 1452,719 1451,652",
-    parts: [
-      { label: "Compressor · Tank · FRL", href: "/category/mechanical" },
-      { label: "Valve · Cylinder · HPU", href: "/category/drive-fluid" },
-    ],
-  },
-  {
-    id: "control",
-    name: "Control & Drive",
-    href: "/category/control",
-    accent: "purple",
-    side: "right",
-    dot: [1339, 771],
-    radius: 100,
-    outline: "1230,705 1438,693 1447,713 1446,820 1430,843 1248,847 1230,816",
-    parts: [
-      { label: "PLC · HMI · VFD · Servo", href: "/category/control" },
-      { label: "MCCB · Busbar · PSU", href: "/category/electrical" },
-    ],
-  },
-];
-
-const pillWidth = (text: string) => text.length * 10.6 + 30;
-const boxCenter = (c: Callout): [number, number] => c.box ?? c.dot;
-const stackHeight = (c: Callout) => PILL_H + PILL_GAP + c.parts.length * PART_STEP - PILL_GAP;
-
-/** Vertically stack one column of callouts to fill the image band. */
-function layoutColumn(side: "left" | "right") {
-  const items = CALLOUTS.filter((c) => c.side === side).sort((a, b) => a.dot[1] - b.dot[1]);
-  const total = items.reduce((sum, c) => sum + stackHeight(c), 0);
-  const gap = (BAND_BOTTOM - BAND_TOP - total) / Math.max(items.length - 1, 1);
-  let cursor = BAND_TOP;
-  return items.map((c) => {
-    const top = cursor;
-    cursor += stackHeight(c) + gap;
-    return { callout: c, top };
-  });
-}
-
-/** Orthogonal polyline with rounded elbows — no diagonal leader lines. */
-function orthPath(points: Array<[number, number]>, radius = 12): string {
-  if (points.length < 2) return "";
-  const r1 = (n: number) => Math.round(n * 10) / 10;
-  let d = `M ${r1(points[0][0])} ${r1(points[0][1])}`;
-  for (let i = 1; i < points.length - 1; i++) {
-    const [px, py] = points[i - 1];
-    const [cx, cy] = points[i];
-    const [nx, ny] = points[i + 1];
-    const lenIn = Math.hypot(cx - px, cy - py);
-    const lenOut = Math.hypot(nx - cx, ny - cy);
-    if (!lenIn || !lenOut) continue;
-    const rr = Math.min(radius, lenIn / 2, lenOut / 2);
-    const ax = cx + ((px - cx) / lenIn) * rr;
-    const ay = cy + ((py - cy) / lenIn) * rr;
-    const bx = cx + ((nx - cx) / lenOut) * rr;
-    const by = cy + ((ny - cy) / lenOut) * rr;
-    d += ` L ${r1(ax)} ${r1(ay)} Q ${r1(cx)} ${r1(cy)} ${r1(bx)} ${r1(by)}`;
+/** 根节点 + 展开路径 → 级联各列（首列为根，随后每列为路径节点的 children） */
+function buildColumns(root: PublicMenuNode[], path: string[]): PublicMenuNode[][] {
+  const cols: PublicMenuNode[][] = [root];
+  let nodes = root;
+  for (const id of path) {
+    const found = nodes.find((n) => n.id === id);
+    if (!found?.children?.length) break;
+    nodes = found.children;
+    cols.push(nodes);
   }
-  const last = points[points.length - 1];
-  d += ` L ${r1(last[0])} ${r1(last[1])}`;
-  return d;
+  return cols;
 }
 
-function Pill({
-  x,
-  y,
-  width,
-  label,
-  href,
-  accent,
-  on,
-  solid,
-  bold,
-  selfOn,
-  onEnter,
-  onLeave,
-  onDown,
-  onUp,
-  onOpen,
-}: {
-  x: number;
-  y: number;
-  width: number;
-  label: string;
-  href: string;
-  accent: Accent;
-  on: boolean;
-  solid: boolean;
-  bold: boolean;
-  /** 鼠标直接停在这个胶囊上（零部件自身也要高亮，与产品/引线无关） */
-  selfOn: boolean;
-  onEnter: () => void;
-  onLeave: () => void;
-  onDown: () => void;
-  onUp: () => void;
-  onOpen: (e: MouseEvent<HTMLAnchorElement>) => void;
-}) {
-  const filled = selfOn || (on && solid);
-  const onStroke = on || selfOn;
-  const pal = PALETTE[accent];
-  return (
-    <a
-      href={href}
-      aria-label={label}
-      className="cursor-pointer"
-      onMouseEnter={onEnter}
-      onMouseLeave={onLeave}
-      onPointerDown={onDown}
-      onPointerUp={onUp}
-      onClick={onOpen}
-    >
-      <rect
-        x={x}
-        y={y}
-        width={width}
-        height={PILL_H}
-        rx={PILL_RX}
-        fill={filled ? pal.line : pal.tint}
-        stroke={pal.line}
-        strokeWidth={onStroke ? 1.8 : 1}
-      />
-      <text
-        x={x + 15}
-        y={y + PILL_H / 2 + 6.8}
-        fontSize={FONT}
-        fontWeight={onStroke || bold ? 600 : 500}
-        fill={filled ? "#ffffff" : pal.text}
-      >
-        {label}
-      </text>
-    </a>
-  );
-}
+// =================================================================
+// Component
+// =================================================================
 
-export default function ProductionLineHero() {
+export default function ProductionLineHero({ dbData, alt, priority = false }: Props) {
   const router = useRouter();
-  const [active, setActive] = useState<string | null>(null);
-  const [pressed, setPressed] = useState<string | null>(null);
-  /** 直接悬停/按下的那个胶囊（名称或零部件），零部件自身也要实心高亮 */
-  const [hot, setHot] = useState<string | null>(null);
-  const columns = [...layoutColumn("left"), ...layoutColumn("right")];
+  const { addToCartByModelPrice, pushToast } = useCart();
 
-  /** Highlight while hovering or while the pointer is held down (click feedback). */
-  const isOn = (id: string) => active === id || pressed === id;
+  const [openGroupId, setOpenGroupId] = useState<string | null>(null);
+  const [hoverPath, setHoverPath] = useState<string[]>([]);
+  const [drawerGroupId, setDrawerGroupId] = useState<string | null>(null);
+  const [drawerPath, setDrawerPath] = useState<string[]>([]);
+  const [addingId, setAddingId] = useState<string | null>(null);
+  const closeTimer = useRef<number | null>(null);
 
-  /** Plain left click → client-side navigation; modifier/middle click keeps browser defaults. */
-  const openLink = (e: MouseEvent<Element>, href: string) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    router.push(href);
+  const groups = dbData.groups;
+
+  const cancelClose = useCallback(() => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  }, []);
+
+  const closeSoon = useCallback(() => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => {
+      setOpenGroupId(null);
+      setHoverPath([]);
+    }, CLOSE_DELAY);
+  }, [cancelClose]);
+
+  useEffect(() => cancelClose, [cancelClose]);
+
+  const openGroup = useMemo(
+    () => groups.find((g) => g.id === openGroupId) ?? null,
+    [groups, openGroupId],
+  );
+
+  /** PC 级联面板的各列节点（随 hoverPath 展开） */
+  const columns = useMemo<PublicMenuNode[][]>(
+    () => (openGroup ? buildColumns(openGroup.children ?? [], hoverPath) : []),
+    [openGroup, hoverPath],
+  );
+
+  const drawerGroup = useMemo(
+    () => groups.find((g) => g.id === drawerGroupId) ?? null,
+    [groups, drawerGroupId],
+  );
+
+  /** 手机抽屉的各列节点（随 drawerPath 逐级向右展开） */
+  const drawerColumns = useMemo<PublicMenuNode[][]>(
+    () => (drawerGroup ? buildColumns(drawerGroup.children ?? [], drawerPath) : []),
+    [drawerGroup, drawerPath],
+  );
+
+  const closeDrawer = useCallback(() => {
+    setDrawerGroupId(null);
+    setDrawerPath([]);
+  }, []);
+
+  useEffect(() => {
+    if (!drawerGroupId) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setDrawerPath((p) => (p.length ? p.slice(0, -1) : p));
+      setDrawerGroupId((g) => (drawerPath.length ? g : null));
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [drawerGroupId, drawerPath.length]);
+
+  /** 节点激活：型号 → 加购；链接 → 跳转；分组 → 展开 */
+  const activateNode = useCallback(
+    async (node: PublicMenuNode, closeAfter: boolean) => {
+      if (node.kind === "model") {
+        // 售价为 0 的型号（询价）不可加购：前台置灰且点击无效
+        if (node.purchasable === false) return;
+        if (!node.modelPriceId || addingId) return;
+        setAddingId(node.id);
+        try {
+          const res = await addToCartByModelPrice(node.modelPriceId, 1);
+          if (!res.ok) {
+            pushToast("error", res.error || "Failed to add to cart");
+            return;
+          }
+          // 游客加购由 CartProvider 内部提示；登录路径在这里补一条
+          if (res.cart) pushToast("info", `Added ${node.label} to cart`);
+          if (closeAfter) closeDrawer();
+        } finally {
+          setAddingId(null);
+        }
+        return;
+      }
+      if (node.kind === "link" && node.href) {
+        if (closeAfter) closeDrawer();
+        router.push(node.href);
+      }
+    },
+    [addToCartByModelPrice, addingId, closeDrawer, pushToast, router],
+  );
+
+  const onNodeEnter = (depth: number, node: PublicMenuNode) => {
+    if (node.kind === "group" && (node.children?.length ?? 0) > 0) {
+      setHoverPath((prev) => [...prev.slice(0, depth), node.id]);
+    } else {
+      setHoverPath((prev) => prev.slice(0, depth));
+    }
   };
 
-  const press = (id: string) => () => setPressed(id);
-  const release = () => setPressed(null);
+  const handleHotspotClick = (group: MenuGroup) => {
+    if (hasHoverPointer()) return;
+    setDrawerPath([]);
+    setDrawerGroupId(group.id);
+  };
+
+  // Empty state: image uploaded but no hotspots yet — render the image alone
+  if (groups.length === 0) {
+    return (
+      <div className="relative w-full select-none bg-white">
+        <Image
+          src={dbData.imagePath}
+          alt={alt || "Flexible automated production line"}
+          width={dbData.width || 1600}
+          height={dbData.height || 900}
+          sizes="(max-width: 1024px) 100vw, 1100px"
+          className="block h-auto w-full"
+          priority={priority}
+        />
+      </div>
+    );
+  }
 
   return (
-    <svg
-      viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-      className="w-full h-auto block bg-white"
-      role="img"
-      aria-label="Automated flexible manufacturing closed-loop line with clickable product callouts"
-    >
-      <rect x="0" y="0" width={VIEW_W} height={VIEW_H} fill="#ffffff" />
-
-      {/* ---------- factory render ---------- */}
-      <image
-        href={IMG_SRC}
-        x={IMG_X}
-        y={IMG_Y}
-        width={IMG_W}
-        height={IMG_H}
-        preserveAspectRatio="xMidYMid slice"
-      />
-      <rect
-        x={IMG_X}
-        y={IMG_Y}
-        width={IMG_W}
-        height={IMG_H}
-        fill="none"
-        stroke="#e2e8f0"
-        strokeWidth="1.5"
+    <div className="relative w-full select-none bg-white">
+      <Image
+        src={dbData.imagePath}
+        alt={
+          alt ||
+          "Flexible automated production line with conveyor loop, CNC machining cells, robots, pneumatic and hydraulic units, and machine vision sensors"
+        }
+        width={dbData.width || 1600}
+        height={dbData.height || 900}
+        priority={priority}
+        sizes="(max-width: 1024px) 100vw, 1100px"
+        className="block h-auto w-full"
       />
 
-      {/* 高亮不再使用 SVG 滤镜（feComponentTransfer / feColorMatrix / feDropShadow / GaussianBlur），
-          改为半透明同色填充 + 描边：避免 hover 时重复绘制整张图片，移动端明显更流畅 */}
+      {groups.map((group) => {
+        const isOpen = openGroupId === group.id;
+        const panelLeft = group.hotspot.x + group.hotspot.w / 2 > 50;
+        const panelBottom = group.hotspot.y + group.hotspot.h / 2 > 55;
 
-      {/* ---------- leader lines ---------- */}
-      {columns.map(({ callout: c, top }) => {
-        const right = c.side === "right";
-        const on = isOn(c.id);
-        // 只有鼠标停在产品名称、零部件或图中设备上时才显示该产品的引线
-        if (!on) return null;
-        const w = pillWidth(c.name);
-        const ly = top + PILL_H / 2;
-        const start: [number, number] = right
-          ? [RIGHT_DEV_X - 8, ly]
-          : [LEFT_DEV_X + w + 8, ly];
-        const bendX = right ? c.dot[0] + 90 : c.dot[0] - 90;
-        const d = orthPath([start, [bendX, ly], [bendX, c.dot[1]], c.dot]);
-        const pal = PALETTE[c.accent];
         return (
-          <g key={`lead-${c.id}`}>
-            <path
-              d={d}
-              fill="none"
-              stroke="#ffffff"
-              strokeWidth={on ? 6 : 4}
-              opacity={on ? 0.95 : 0.75}
-              strokeLinecap="round"
-              strokeLinejoin="round"
+          <div
+            key={group.id}
+            className="absolute"
+            style={{
+              left: `${group.hotspot.x}%`,
+              top: `${group.hotspot.y}%`,
+              width: `${group.hotspot.w}%`,
+              height: `${group.hotspot.h}%`,
+            }}
+            onMouseEnter={() => {
+              cancelClose();
+              setOpenGroupId(group.id);
+              setHoverPath([]);
+            }}
+            onMouseLeave={closeSoon}
+          >
+            <button
+              type="button"
+              onClick={() => handleHotspotClick(group)}
+              onFocus={() => {
+                cancelClose();
+                setOpenGroupId(group.id);
+                setHoverPath([]);
+              }}
+              onBlur={closeSoon}
+              aria-label={group.label}
+              aria-haspopup="menu"
+              className={`absolute inset-0 rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#336633] ${
+                isOpen ? "bg-emerald-400/15 ring-2 ring-[#336633]/70" : "hover:bg-emerald-300/10"
+              }`}
             />
-            <path
-              d={d}
-              fill="none"
-              stroke={pal.line}
-              strokeWidth={on ? 2.6 : 1.7}
-              opacity={on ? 1 : 0.95}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <circle cx={c.dot[0]} cy={c.dot[1]} r={on ? 4 : 3.2} fill="#ffffff" opacity={0.9} />
-            <circle cx={c.dot[0]} cy={c.dot[1]} r={on ? 2.6 : 2} fill={pal.line} opacity={1} />
-          </g>
+
+            {isOpen ? (
+              <div
+                role="menu"
+                aria-label={group.label}
+                onMouseEnter={cancelClose}
+                onMouseLeave={closeSoon}
+                className={`${DESKTOP_PANEL} ${
+                  panelLeft ? "right-full mr-1" : "left-full ml-1"
+                } ${panelBottom ? "bottom-0" : "top-0"} absolute z-30 overflow-hidden rounded-md border border-slate-200 bg-white/85 shadow-xl backdrop-blur-sm`}
+                style={{ fontFamily: "Arial, Helvetica, sans-serif" }}
+              >
+                {/* 各列保持自然高度：面板向下展开时上对齐、向上展开时下对齐，
+                    上级列不再随下级列的高度拉伸跳跃。
+                    向左展开时 row-reverse：父列贴近热点，子列逐级向左排开 */}
+                <div
+                  className={`flex ${panelBottom ? "items-end" : "items-start"} ${
+                    panelLeft ? "flex-row-reverse" : ""
+                  }`}
+                >
+                  {columns.map((nodes, depth) => (
+                    <div
+                      key={depth}
+                      className={`w-max shrink-0 overflow-y-auto py-0.5 ${
+                        depth > 0
+                          ? panelLeft
+                            ? "border-r border-slate-200"
+                            : "border-l border-slate-200"
+                          : ""
+                      }`}
+                      style={{
+                        minWidth: COL_MIN_W,
+                        maxWidth: COL_MAX_W,
+                        maxHeight: COL_MAX_H,
+                      }}
+                    >
+                      {nodes.map((node) => {
+                        const isLeaf = node.kind === "model";
+                        const isLink = node.kind === "link";
+                        // 售价为 0 的型号：灰底 + 禁止点击（询价）
+                        const isDisabled = isLeaf && node.purchasable === false;
+                        const active = hoverPath[depth] === node.id;
+                        return (
+                          <button
+                            key={node.id}
+                            type="button"
+                            aria-disabled={isDisabled || undefined}
+                            onMouseEnter={() => onNodeEnter(depth, node)}
+                            onClick={() => {
+                              if (isDisabled) return;
+                              if (isLeaf || isLink) void activateNode(node, false);
+                              else onNodeEnter(depth, node);
+                            }}
+                            className={`flex w-full items-center justify-between gap-1.5 px-2 py-[3px] text-left text-[12px] leading-4 transition-colors ${
+                              isDisabled
+                                ? "cursor-not-allowed bg-slate-100 text-slate-400"
+                                : active
+                                  ? "bg-emerald-100/80 font-semibold text-[#336633]"
+                                  : "text-slate-700 hover:bg-emerald-100/50"
+                            }`}
+                          >
+                            <span className="truncate">{node.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
         );
       })}
 
-      {/* ---------- hover 高亮：引线 + 圆角外框即可，不再描产品轮廓 ---------- */}
-      {columns.map(({ callout: c }) => {
-        if (!isOn(c.id)) return null;
-        const pal = PALETTE[c.accent];
-        return (
-          <g key={`pop-${c.id}`} pointerEvents="none">
-            {/* 圆角外框：白色描边 + 彩色描边，与引线同色 */}
-            <rect
-              x={boxCenter(c)[0] - c.radius}
-              y={boxCenter(c)[1] - c.radius}
-              width={c.radius * 2}
-              height={c.radius * 2}
-              rx={c.radius * 0.32}
-              fill="none"
-              stroke="#ffffff"
-              strokeWidth={6}
-              opacity={0.75}
-            />
-            <rect
-              x={boxCenter(c)[0] - c.radius}
-              y={boxCenter(c)[1] - c.radius}
-              width={c.radius * 2}
-              height={c.radius * 2}
-              rx={c.radius * 0.32}
-              fill="none"
-              stroke={pal.line}
-              strokeWidth={2.8}
-            />
-          </g>
-        );
-      })}
+      {/* ---------- 手机端底部抽屉（逐级下钻） ---------- */}
+      {drawerGroup && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[2000] flex flex-col justify-end"
+              onClick={closeDrawer}
+              role="presentation"
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={drawerGroup.label}
+                onClick={(e) => e.stopPropagation()}
+                className="max-h-[82dvh] w-full overflow-hidden rounded-t-2xl bg-white/90 shadow-2xl backdrop-blur-sm"
+                style={{ fontFamily: "Arial, Helvetica, sans-serif" }}
+              >
+                {/* 无顶部栏/返回/关闭按钮：点非菜单区域（透明遮罩）即关闭，与桌面 hover 离开关闭一致 */}
 
-      {/* ---------- device hover / click hotspots（与高亮区域同范围，整块可点） ---------- */}
-      {columns.map(({ callout: c }) => (
-        <rect
-          key={`hit-${c.id}`}
-          x={boxCenter(c)[0] - c.radius}
-          y={boxCenter(c)[1] - c.radius}
-          width={c.radius * 2}
-          height={c.radius * 2}
-          rx={c.radius * 0.32}
-          fill="transparent"
-          style={{ cursor: "pointer" }}
-          onMouseEnter={() => setActive(c.id)}
-          onMouseLeave={() => {
-            setActive(null);
-            setPressed(null);
-          }}
-          onPointerDown={press(c.id)}
-          onPointerUp={release}
-          onClick={(e) => openLink(e, c.href)}
-        />
-      ))}
-
-      {/* ---------- labels ---------- */}
-      {columns.map(({ callout: c, top }) => {
-        const right = c.side === "right";
-        const devX = right ? RIGHT_DEV_X : LEFT_DEV_X;
-        const partX = right ? RIGHT_PART_X : LEFT_PART_X;
-        const groupOn = isOn(c.id);
-        const clear = () => {
-          setActive(null);
-          setPressed(null);
-          setHot(null);
-        };
-        const down = press(c.id);
-        const nameKey = `${c.id}@name`;
-        const nameEnter = () => {
-          setActive(c.id);
-          setHot(nameKey);
-        };
-        // 悬停零部件时产品名称不实心（只亮引线+产品）；悬停名称本身或图中设备时才实心
-        const nameSolid = hot === null || hot === nameKey;
-        return (
-          <g key={c.id}>
-            <Pill
-              x={devX}
-              y={top}
-              width={pillWidth(c.name)}
-              label={c.name}
-              href={c.href}
-              accent={c.accent}
-              on={groupOn}
-              solid={nameSolid}
-              bold
-              selfOn={hot === nameKey}
-              onEnter={nameEnter}
-              onLeave={clear}
-              onDown={down}
-              onUp={release}
-              onOpen={(e) => openLink(e, c.href)}
-            />
-            {c.parts.map((p, i) => {
-              const key = `${c.id}@${i}`;
-              return (
-                <Pill
-                  key={p.label}
-                  x={partX}
-                  y={top + PILL_H + PILL_GAP + i * PART_STEP}
-                  width={pillWidth(p.label)}
-                  label={p.label}
-                  href={p.href}
-                  accent={c.accent}
-                  on={groupOn}
-                  solid={false}
-                  bold={false}
-                  selfOn={hot === key}
-                  onEnter={() => {
-                    setActive(c.id);
-                    setHot(key);
-                  }}
-                  onLeave={clear}
-                  onDown={() => {
-                    setPressed(c.id);
-                    setHot(key);
-                  }}
-                  onUp={release}
-                  onOpen={(e) => openLink(e, p.href)}
-                />
-              );
-            })}
-          </g>
-        );
-      })}
-    </svg>
+                {/* 各列从左往右逐级展开，列宽自适应字符、不占满行；
+                    底部抽屉锚定屏幕下缘，各列统一底边对齐 */}
+                <div className="max-h-[64dvh] overflow-x-auto py-1">
+                  <div className="flex w-max items-end">
+                    {drawerColumns.map((nodes, depth) => (
+                      <div
+                        key={depth}
+                        className={`max-h-[60dvh] w-max shrink-0 overflow-y-auto ${
+                          depth > 0 ? "border-l border-slate-200" : ""
+                        }`}
+                        style={{ minWidth: COL_MIN_W, maxWidth: COL_MAX_W }}
+                      >
+                        {nodes.map((node) => {
+                          const isLeaf = node.kind === "model";
+                          // 售价为 0 的型号：灰底 + 禁止点击（询价），不再显示 Inquiry 字样
+                          const isDisabled = isLeaf && node.purchasable === false;
+                          const active = drawerPath[depth] === node.id;
+                          return (
+                            <button
+                              key={node.id}
+                              type="button"
+                              aria-disabled={isDisabled || undefined}
+                              onClick={() => {
+                                if (isDisabled) return;
+                                if (node.kind === "group" && (node.children?.length ?? 0) > 0) {
+                                  setDrawerPath((p) => [...p.slice(0, depth), node.id]);
+                                  return;
+                                }
+                                void activateNode(node, true);
+                              }}
+                              className={`flex w-full items-center justify-between gap-1.5 px-2.5 py-2 text-left text-[12px] ${
+                                isDisabled
+                                  ? "cursor-not-allowed bg-slate-100 text-slate-400"
+                                  : active
+                                    ? "bg-emerald-100/80 font-semibold text-[#336633]"
+                                    : "text-slate-700 active:bg-emerald-100/60"
+                              }`}
+                            >
+                              <span className="truncate">{node.label}</span>
+                              {!isDisabled && isLeaf && addingId === node.id ? (
+                                <span className="shrink-0 text-[10px] text-slate-400">Adding...</span>
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
+    </div>
   );
 }
