@@ -387,6 +387,11 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
               status: "on_sale",
               selfOrder: item.selfOrder,
               importBatchId: batch.importBatchId,
+              // 已有型号再次上线时也必须回填导航归属：系列调整、旧系列清理后，
+              // 不能只更新属性而把 seriesId 留空。
+              seriesId: seriesCtx.seriesId,
+              brandId: seriesCtx.brandId,
+              categoryId: seriesCtx.categoryId,
               isWinnerPrice: seriesCtx.seriesId === null,
               isWinnerLeadTime: seriesCtx.seriesId === null,
             },
@@ -580,72 +585,9 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
         }
       };
 
-      // ── 产品表上传：差集删除 —— 只删新表中不再出现的旧 Series，新表存在的系列保留复用 ──
-      // 系列仅为前台分类展示维度，ModelPrice.seriesId 是 SetNull 级联，删系列不会影响订单/型号数据
-      if (batchType === "product_info") {
-        // 1. 预扫描：收集本批次涉及的 brandId 范围 + 新表系列 key 集合
-        const brandNameSet = new Set<string>();
-        const brandIdSet = new Set<string>();
-        const newSeriesKeys = new Set<string>(); // brandId:categoryId:normNavKey(seriesName)
-        for (const item of batch.items) {
-          if (item.seriesId) {
-            const s = itemSeriesMap.get(item.seriesId) ?? batch.series;
-            if (s?.brand?.brandId) {
-              brandIdSet.add(s.brand.brandId);
-              // item 已有 seriesId → 属于"保留"集合，key 用已有系列信息
-              newSeriesKeys.add(`${s.brand.brandId}:${s.categoryId}:${normNavKey(s.seriesName)}`);
-            }
-          }
-          const bn = item.brandName?.trim();
-          if (bn) brandNameSet.add(bn);
-        }
-        if (batch.series?.brand?.brandId) brandIdSet.add(batch.series.brand.brandId);
-
-        // 2. 新品牌先 ensure（但新品牌无旧系列可删，只是补齐 brandId 范围）
-        for (const name of brandNameSet) {
-          const b = await findOrCreateBrand(name);
-          brandIdSet.add(b.brandId);
-        }
-
-        if (brandIdSet.size > 0) {
-          // 3. 新系列 key：遍历所有 batch.items，用与 findOrCreateSeries 相同的 key 规则归一化
-          //    （覆盖无 item.seriesId 的行，它们会在 processItem 里新 create，但 key 先算出来）
-          const categories = new Map(navCategories.map((c) => [c.categoryName, c.categoryId]));
-          const categoriesBySlug = new Map(navCategories.map((c) => [c.slug, c.categoryId]));
-          for (const item of batch.items) {
-            if (item.seriesId) continue; // 上面已处理
-            if (!item.seriesName) continue; // 特殊类目不建系列
-            let categoryId: string | undefined;
-            if (item.categoryName) {
-              const cat = categories.get(item.categoryName) ?? categoriesBySlug.get(item.categoryName);
-              categoryId = cat;
-            } else if (batch.series) {
-              categoryId = batch.series.categoryId;
-            }
-            if (!categoryId) continue;
-            const brandName = item.brandName?.trim() ||
-              (batch.series?.brand?.brandId ? brandNameById.get(batch.series.brand.brandId) : undefined) || "";
-            if (!brandName) continue;
-            const brand = brandByKey.get(normNavKey(brandName));
-            if (!brand) continue;
-            newSeriesKeys.add(`${brand.brandId}:${categoryId}:${normNavKey(item.seriesName)}`);
-          }
-
-          // 4. 查涉及品牌的全部旧 Series → 计算差集 = 不在新 key 里的旧系列
-          const oldSeries = await prisma.series.findMany({
-            where: { brandId: { in: [...brandIdSet] } },
-            select: { seriesId: true, seriesName: true, brandId: true, categoryId: true },
-          });
-          const orphanIds = oldSeries
-            .filter((s) => !newSeriesKeys.has(`${s.brandId}:${s.categoryId}:${normNavKey(s.seriesName)}`))
-            .map((s) => s.seriesId);
-
-          // 5. 硬删差集
-          if (orphanIds.length > 0) {
-            await prisma.series.deleteMany({ where: { seriesId: { in: orphanIds } } });
-          }
-        }
-      }
+      // 产品表采用「先精确上线新快照，再清理同品牌旧数据」的顺序：
+      // 不在此预删系列，避免仍有型号的旧系列被 SET NULL；旧系列由 replaceBrandProducts
+      // 在新型号全部挂接后按使用情况安全删除/停用。
 
       // 限流并发执行：每行 2-3 次写，跨境 RTT 下串行是分钟级；8 路并发在连接池默认上限内
       const CONCURRENCY = 8;

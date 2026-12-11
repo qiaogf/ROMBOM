@@ -269,8 +269,7 @@ export default function ProductionLineHero({ dbData, alt, priority = false }: Pr
                 } ${panelBottom ? "bottom-0" : "top-0"} absolute z-30 ${
                   panelBottom ? "items-end" : "items-start"
                 } ${panelLeft ? "flex-row-reverse" : ""}`}
-                style={{ fontFamily: "Arial, Helvetica, sans-serif" }}
-              >
+                >
                 {/* 每级各自成卡片：背景与边框只包住本级实际选项，
                     选项少的一级不会留出空白底；空级不渲染。
                     各列保持自然高度：面板向下展开时上对齐、向上展开时下对齐，
@@ -349,7 +348,6 @@ export default function ProductionLineHero({ dbData, alt, priority = false }: Pr
                 aria-label={drawerGroup.label}
                 onClick={(e) => e.stopPropagation()}
                 className="max-h-[82dvh] w-max max-w-full overflow-hidden"
-                style={{ fontFamily: "Arial, Helvetica, sans-serif" }}
               >
                 {/* 无顶部栏/返回/关闭按钮：点非菜单区域（透明遮罩）即关闭，与桌面 hover 离开关闭一致 */}
 

@@ -15,8 +15,6 @@ import { EmailUsModal } from "./EmailUsModal";
 import { LoginModal } from "./LoginModal";
 import type { AccountRole } from "./AuthModal";
 
-const arialFont = { fontFamily: "Arial, Helvetica, sans-serif" } as const;
-
 export function HeaderNav() {
   const [showEmail, setShowEmail] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
@@ -67,7 +65,7 @@ export function HeaderNav() {
   }, [rehydrate, router]);
 
   return (
-    <div className="flex items-center gap-1 sm:gap-4 shrink-0" style={arialFont}>
+    <div className="flex items-center gap-1 sm:gap-4 shrink-0">
       {/* (0) WhatsApp Business → 新窗口（移动端只显图标，sm+ 显文字） */}
       <a
         href="https://wa.me/message/SKKBNNB4X4JYK1"

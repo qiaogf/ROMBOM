@@ -5,11 +5,13 @@
 
 import { prisma } from "@/lib/prisma";
 import { getSupplierSession } from "@/lib/auth-admin";
+import { deleteBatchDeep } from "@/app/actions/admin/import-batch/lifecycle/delete";
 
 // ── 供应商删除自己上传的导入批次 ──
-// 权限：仅可删除 supplierId === session.supplierId 的批次；pending 批次清暂存行；
-// approved 批次同步回滚线上 ModelPrice/Product/SupplierQuote（仅限该批次）。
-// 不允许删除其他供应商或 admin 的批次（权限隔离）。
+// 权限：仅可删除 supplierId === session.supplierId 的批次。
+// 实际深删复用 admin 侧 deleteBatchDeep：回滚线上 ModelPrice/Product/SupplierQuote，
+// 并清理删除后不再被引用的孤儿 Series / CategoryBrand / Brand，同时刷新前台缓存
+// （避免每删一次文件就在导航里残留一批空系列）。
 export async function deleteSupplierImportBatch(formData: FormData): Promise<{ success: boolean; message: string }> {
   const importBatchId = (formData.get("importBatchId") as string)?.trim();
   if (!importBatchId) return { success: false, message: "Import batch ID is required." };
@@ -17,37 +19,18 @@ export async function deleteSupplierImportBatch(formData: FormData): Promise<{ s
   const session = await getSupplierSession();
   if (!session) return { success: false, message: "Unauthorized. Supplier login required." };
 
-  try {
-    await prisma.$transaction(async (tx) => {
-      const batch = await tx.importBatch.findUnique({
-        where: { importBatchId },
-        select: { importBatchId: true, fileName: true, supplierId: true, approvalStatus: true },
-      });
-      if (!batch) throw new Error("Import batch not found.");
-      if (batch.supplierId !== session.supplierId) {
-        throw new Error("You can only delete your own uploaded files.");
-      }
-
-      // 已上线批次需要回滚线上数据
-      if (batch.approvalStatus === "approved") {
-        // 1. 删除批次内 Product 的 SupplierQuote（SupplierQuote.productId 为 RESTRICT）
-        await tx.supplierQuote.deleteMany({
-          where: { product: { importBatchId } },
-        });
-        // 2. 删除批次内 Product（CartItem/SalesOrderItem 引用为可选，SET NULL）
-        await tx.product.deleteMany({ where: { importBatchId } });
-        // 3. 删除批次内 ModelPrice
-        await tx.modelPrice.deleteMany({ where: { importBatchId } });
-      }
-
-      // 4. 删除批次本身（ImportBatchItem 由 onDelete: Cascade 自动清理）
-      await tx.importBatch.delete({ where: { importBatchId } });
-    });
-    return { success: true, message: "Your file and all its prices have been deleted." };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Unknown error";
-    return { success: false, message: `Failed to delete file: ${msg}` };
+  // 先做归属校验，再交给深删逻辑，防止越权删除他人批次
+  const batch = await prisma.importBatch.findUnique({
+    where: { importBatchId },
+    select: { supplierId: true },
+  });
+  if (!batch) return { success: false, message: "Import batch not found." };
+  if (batch.supplierId !== session.supplierId) {
+    return { success: false, message: "You can only delete your own uploaded files." };
   }
-}
 
-// ── 供应商删除自己上传的导入批次 ──
+  const res = await deleteBatchDeep(importBatchId);
+  return res.success
+    ? { success: true, message: "Your file and all its prices have been deleted." }
+    : res;
+}

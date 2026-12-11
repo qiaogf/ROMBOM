@@ -89,6 +89,7 @@ export function AuthModal({
 
   const submit = async (kind: "login" | "register") => {
     setError("");
+    setNotice("");
     if (!email.trim() || !password) {
       setError("Please enter your email and password.");
       return;
@@ -107,7 +108,12 @@ export function AuthModal({
           onLoginSuccess(res.role);
         } else {
           setPassword("");
-          setNotice("Registration successful! Please log in with your new credentials.");
+          // 买家：注册后可直接登录；供应商/工程师：需 Super Admin 审批通过后登录（共用同一提示）
+          setNotice(
+            accountType === "buyer"
+              ? "Registration successful! Please log in with your new credentials."
+              : "Your account is pending super-admin approval. Login available once approved.",
+          );
           setView("login");
         }
       } else {

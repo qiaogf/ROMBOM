@@ -3,7 +3,7 @@
 import { prisma } from "@/lib/prisma";
 import { getAdminSession } from "@/lib/auth-admin";
 import { buildSectionAnchors } from "@/lib/section-anchor";
-import { revalidateTag } from "next/cache";
+import { revalidateTag, unstable_cache } from "next/cache";
 import { writeFile, mkdir, unlink } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
@@ -20,6 +20,8 @@ export interface HotspotImageRow {
   imagePath: string;
   width: number;
   height: number;
+  /** 首页板块顺序（两位数字，从小到大） */
+  sortOrder: number;
   isActive: boolean;
 }
 
@@ -33,21 +35,17 @@ export interface HotspotRow {
   h: number;
   priority: HotspotPriorityValue;
   isActive: boolean;
+  /** L2 已选主维度集合：BRAND_FIRST → brandIds；PRODUCT_FIRST → productNames */
   productNames: string[];
   brandIds: string[];
-  seriesIds: string[];
+  /** 分支绑定：primaryId → secondaryIds（primaryKind 由 priority 决定） */
+  bindings: Record<string, string[]>;
 }
 
 export interface BrandOption { brandId: string; brandName: string; }
 export interface CascadeOptions {
   products: string[];
   brands: BrandOption[];
-}
-
-export interface HotspotSelection {
-  productNames: string[];
-  brandIds: string[];
-  seriesIds: string[];
 }
 
 export interface AdminActionResult<T = unknown> {
@@ -109,50 +107,30 @@ async function assertRectValid(
   return null;
 }
 
-/**
- * 按 Priority 归一化选择：两级菜单只能由其中一个维度驱动
- *   BRAND_FIRST   → 只用品牌
- *   PRODUCT_FIRST → 只用产品
- * Series 不在后台配置（前台按 产品 + 品牌 自动推导）
- */
-function normalizeSelection(
-  priority: HotspotPriorityValue,
-  sel: HotspotSelection,
-): HotspotSelection {
-  return priority === "BRAND_FIRST"
-    ? { productNames: [], brandIds: sel.brandIds, seriesIds: [] }
-    : { productNames: sel.productNames, brandIds: [], seriesIds: [] };
+/** 热点分支绑定的 primaryKind，由 priority 决定 */
+function bindingKind(priority: HotspotPriorityValue): "BRAND" | "PRODUCT" {
+  return priority === "BRAND_FIRST" ? "BRAND" : "PRODUCT";
 }
 
-/** 同步多选关联（先删后建） */
-async function replaceSelections(hotspotId: string, sel: HotspotSelection): Promise<void> {
-  const productNames = [...new Set(sel.productNames.map((s) => s.trim()).filter(Boolean))];
-  const brandIds = [...new Set(sel.brandIds.filter(Boolean))];
-  const seriesIds = [...new Set(sel.seriesIds.filter(Boolean))];
-
-  await prisma.$transaction([
-    prisma.hotspotProduct.deleteMany({ where: { hotspotId } }),
-    prisma.hotspotBrand.deleteMany({ where: { hotspotId } }),
-    prisma.hotspotSeries.deleteMany({ where: { hotspotId } }),
-    ...(productNames.length
-      ? [prisma.hotspotProduct.createMany({ data: productNames.map((p) => ({ hotspotId, productName: p })) })]
-      : []),
-    ...(brandIds.length
-      ? [prisma.hotspotBrand.createMany({ data: brandIds.map((b) => ({ hotspotId, brandId: b })) })]
-      : []),
-    ...(seriesIds.length
-      ? [prisma.hotspotSeries.createMany({ data: seriesIds.map((s) => ({ hotspotId, seriesId: s })) })]
-      : []),
-  ]);
+function normalizeRect(rect: Rect): Rect {
+  return {
+    x: clamp(rect.x, 0, 100),
+    y: clamp(rect.y, 0, 100),
+    w: clamp(rect.w, 0.1, 100),
+    h: clamp(rect.h, 0.1, 100),
+  };
 }
 
 // =================================================================
 // Reads — images
 // =================================================================
 
+/** 首页板块顺序：sortOrder 优先，相同则按上传先后（后台与前台共用同一规则） */
+const IMAGE_ORDER_BY = [{ sortOrder: "asc" as const }, { createdAt: "asc" as const }];
+
 export async function listImages(): Promise<HotspotImageRow[]> {
   await guardAdmin();
-  return prisma.hotspotImage.findMany({ orderBy: { createdAt: "desc" } });
+  return prisma.hotspotImage.findMany({ orderBy: IMAGE_ORDER_BY });
 }
 
 export interface HomepageAnchor {
@@ -170,7 +148,7 @@ export async function listHomepageAnchors(): Promise<HomepageAnchor[]> {
   await guardAdmin();
   const images = await prisma.hotspotImage.findMany({
     where: { isActive: true },
-    orderBy: { createdAt: "asc" },
+    orderBy: IMAGE_ORDER_BY,
     select: { name: true },
   });
   const anchors = buildSectionAnchors(images.map((img) => img.name));
@@ -188,76 +166,105 @@ export async function listHotspots(imageId: string): Promise<HotspotRow[]> {
     include: {
       products: { select: { productName: true } },
       brands: { select: { brandId: true } },
-      series: { select: { seriesId: true } },
+      bindings: { select: { primaryId: true, secondaryId: true } },
     },
     orderBy: { hid: "asc" },
   });
-  return rows.map((r) => ({
-    hotspotId: r.hotspotId,
-    imageId: r.imageId,
-    hid: r.hid,
-    x: r.x,
-    y: r.y,
-    w: r.w,
-    h: r.h,
-    priority: r.priority,
-    isActive: r.isActive,
-    productNames: r.products.map((p) => p.productName),
-    brandIds: r.brands.map((b) => b.brandId),
-    seriesIds: r.series.map((s) => s.seriesId),
-  }));
+  return rows.map((r) => {
+    const bindings: Record<string, string[]> = {};
+    for (const b of r.bindings) {
+      (bindings[b.primaryId] ??= []).push(b.secondaryId);
+    }
+    return {
+      hotspotId: r.hotspotId,
+      imageId: r.imageId,
+      hid: r.hid,
+      x: r.x,
+      y: r.y,
+      w: r.w,
+      h: r.h,
+      priority: r.priority,
+      isActive: r.isActive,
+      productNames: r.products.map((p) => p.productName),
+      brandIds: r.brands.map((b) => b.brandId),
+      bindings,
+    };
+  });
 }
 
 // =================================================================
 // Reads — cascade options
-// 全部基于真实数据：Product = ModelPrice.productName
-// 传入已选条件时做交集收敛；未传则该层不限
+// 只读取已上线产品表（product_info 的 base 行），避免价格表行的型号占位名混入。
+// 主维度始终给出全量；Product 传入 focused 时，品牌收敛到该产品的关联值（L3 菜单数据）。
 // =================================================================
 
+// 级联选项是全局数据（与具体热点无关）：按 (priority, focused) 缓存，
+// 避免每次打开菜单或切换上级项都发起跨境查询。
+// 产品文件确认/删除时经 catalog 标签立即失效；60s 兜底其它数据变更。
+const getCascadeOptionsCached = unstable_cache(
+  async (priority: HotspotPriorityValue, focused: string | null): Promise<CascadeOptions> => {
+    const productInfoWhere = {
+      isActive: true,
+      status: "on_sale" as const,
+      quoteKey: { startsWith: "base|" },
+      importBatch: { batchType: "product_info" as const, approvalStatus: "approved" },
+    };
+
+    // Brand 优先：Brand 全量（主维度），Product 仅在聚焦品牌时需要。
+    // Product 优先：Product 全量（主维度），Brand 仅在聚焦产品时需要。
+    // 无焦点时跳过次维度查询——全量 distinct 查询在跨境库上单条就要数秒。
+    const needProducts = priority === "BRAND_FIRST" ? Boolean(focused) : true;
+    const needBrands = priority === "PRODUCT_FIRST" ? Boolean(focused) : true;
+
+    const [productRows, brandRows] = await Promise.all([
+      needProducts
+        ? prisma.modelPrice.findMany({
+            where: {
+              ...productInfoWhere,
+              ...(priority === "BRAND_FIRST" && focused ? { brandId: focused } : {}),
+            },
+            select: { productName: true },
+            distinct: ["productName"],
+          })
+        : Promise.resolve([] as Array<{ productName: string }>),
+      needBrands
+        ? prisma.modelPrice.findMany({
+            where: {
+              ...productInfoWhere,
+              ...(priority === "PRODUCT_FIRST" && focused ? { productName: focused } : {}),
+            },
+            select: { brandId: true },
+            distinct: ["brandId"],
+          })
+        : Promise.resolve([] as Array<{ brandId: string | null }>),
+    ]);
+
+    const products = [...new Set(productRows.map((r) => r.productName).filter(Boolean))].sort(
+      (a, b) => a.localeCompare(b),
+    );
+    const brandIdsFound = brandRows.map((b) => b.brandId).filter(Boolean) as string[];
+    const brands = brandIdsFound.length
+      ? await prisma.brand.findMany({
+          where: { brandId: { in: brandIdsFound }, isActive: true },
+          select: { brandId: true, brandName: true },
+          orderBy: { brandName: "asc" },
+        })
+      : [];
+
+    return { products, brands };
+  },
+  ["admin-cascade-options"],
+  { tags: ["catalog"], revalidate: 60 },
+);
+
 export async function getCascadeOptions(input: {
-  productNames?: string[];
-  brandIds?: string[];
+  priority?: HotspotPriorityValue;
+  focused?: string | null;
 } = {}): Promise<CascadeOptions> {
   await guardAdmin();
-
-  const productFilter = (input.productNames ?? []).filter(Boolean);
-  const brandFilter = (input.brandIds ?? []).filter(Boolean);
-
-  // Product 与 Brand 两组选项互不依赖，可并行查询；Series 已由前台自动推导，不再查询
-  const [productGroups, brandRows] = await Promise.all([
-    prisma.modelPrice.groupBy({
-      by: ["productName"],
-      where: {
-        isActive: true,
-        status: "on_sale",
-        ...(brandFilter.length ? { brandId: { in: brandFilter } } : {}),
-      },
-    }),
-    prisma.modelPrice.findMany({
-      where: {
-        isActive: true,
-        status: "on_sale",
-        ...(productFilter.length ? { productName: { in: productFilter } } : {}),
-      },
-      select: { brandId: true },
-      distinct: ["brandId"],
-    }),
-  ]);
-
-  const products = productGroups
-    .map((g) => g.productName)
-    .filter(Boolean)
-    .sort((a, b) => a.localeCompare(b));
-  const brandIdsFound = brandRows.map((b) => b.brandId).filter(Boolean) as string[];
-  const brands = brandIdsFound.length
-    ? await prisma.brand.findMany({
-        where: { brandId: { in: brandIdsFound }, isActive: true },
-        select: { brandId: true, brandName: true },
-        orderBy: { brandName: "asc" },
-      })
-    : [];
-
-  return { products, brands };
+  const priority = input.priority ?? "BRAND_FIRST";
+  const focused = input.focused?.trim() || null;
+  return getCascadeOptionsCached(priority, focused);
 }
 
 // =================================================================
@@ -301,12 +308,16 @@ export async function uploadImage(
     await writeFile(abs, bytes);
 
     const imagePath = `/images/hotspot/${filename}`;
+    // 新图默认排在最后：现有最大 sortOrder + 1（两位数字上限 99）
+    const agg = await prisma.hotspotImage.aggregate({ _max: { sortOrder: true } });
+    const sortOrder = Math.min((agg._max.sortOrder ?? 0) + 1, 99);
     const row = await prisma.hotspotImage.create({
       data: {
         name: name.trim() || filename,
         imagePath,
         width: 0,
         height: 0,
+        sortOrder,
       },
     });
     invalidateHeroHotspots();
@@ -347,6 +358,22 @@ export async function setImageActive(
   }
 }
 
+/** 首页板块顺序（两位数字 0-99）：数字越小越靠前，与前台板块顺序一致 */
+export async function setImageSortOrder(
+  imageId: string,
+  sortOrder: number,
+): Promise<AdminActionResult> {
+  try {
+    await guardAdmin();
+    const order = clamp(Math.round(sortOrder), 0, 99);
+    await prisma.hotspotImage.update({ where: { imageId }, data: { sortOrder: order } });
+    invalidateHeroHotspots();
+    return { ok: true, data: order };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
+}
+
 export async function deleteImage(imageId: string): Promise<AdminActionResult> {
   try {
     await guardAdmin();
@@ -370,24 +397,20 @@ export async function deleteImage(imageId: string): Promise<AdminActionResult> {
 // Mutations — Hotspot
 // =================================================================
 
-export interface CreateHotspotInput extends HotspotSelection {
+export interface CreateHotspotInput {
   imageId: string;
   x: number; y: number; w: number; h: number;
   priority?: HotspotPriorityValue;
 }
 
+/** 新增热点：只建框，配置全部由级联菜单逐步保存 */
 export async function createHotspot(
   input: CreateHotspotInput,
 ): Promise<AdminActionResult<HotspotRow>> {
   try {
     await guardAdmin();
 
-    const rect: Rect = {
-      x: clamp(input.x, 0, 100),
-      y: clamp(input.y, 0, 100),
-      w: clamp(input.w, 0.1, 100),
-      h: clamp(input.h, 0.1, 100),
-    };
+    const rect = normalizeRect({ x: input.x, y: input.y, w: input.w, h: input.h });
     const bad = await assertRectValid(input.imageId, rect);
     if (bad) return { ok: false, message: bad };
 
@@ -401,18 +424,14 @@ export async function createHotspot(
     let hid = 1;
     while (used.has(hid)) hid++;
 
-    const priority = input.priority ?? "BRAND_FIRST";
-    const selection = normalizeSelection(priority, input);
-
     const created = await prisma.hotspot.create({
       data: {
         imageId: input.imageId,
         hid,
         x: rect.x, y: rect.y, w: rect.w, h: rect.h,
-        priority,
+        priority: input.priority ?? "BRAND_FIRST",
       },
     });
-    await replaceSelections(created.hotspotId, selection);
     invalidateHeroHotspots();
 
     return {
@@ -424,9 +443,9 @@ export async function createHotspot(
         x: created.x, y: created.y, w: created.w, h: created.h,
         priority: created.priority,
         isActive: created.isActive,
-        productNames: selection.productNames,
-        brandIds: selection.brandIds,
-        seriesIds: selection.seriesIds,
+        productNames: [],
+        brandIds: [],
+        bindings: {},
       },
     };
   } catch (e) {
@@ -434,14 +453,14 @@ export async function createHotspot(
   }
 }
 
-export interface UpdateHotspotInput extends HotspotSelection {
+export interface UpdateHotspotRectInput {
   hotspotId: string;
   x: number; y: number; w: number; h: number;
-  priority: HotspotPriorityValue;
 }
 
-export async function updateHotspot(
-  input: UpdateHotspotInput,
+/** 移动 / 改大小：只更新框体几何 */
+export async function updateHotspotRect(
+  input: UpdateHotspotRectInput,
 ): Promise<AdminActionResult<HotspotRow>> {
   try {
     await guardAdmin();
@@ -449,25 +468,14 @@ export async function updateHotspot(
     const current = await prisma.hotspot.findUnique({ where: { hotspotId: input.hotspotId } });
     if (!current) return { ok: false, message: "Hotspot not found" };
 
-    const rect: Rect = {
-      x: clamp(input.x, 0, 100),
-      y: clamp(input.y, 0, 100),
-      w: clamp(input.w, 0.1, 100),
-      h: clamp(input.h, 0.1, 100),
-    };
+    const rect = normalizeRect({ x: input.x, y: input.y, w: input.w, h: input.h });
     const bad = await assertRectValid(current.imageId, rect, input.hotspotId);
     if (bad) return { ok: false, message: bad };
 
-    const selection = normalizeSelection(input.priority, input);
-
     const updated = await prisma.hotspot.update({
       where: { hotspotId: input.hotspotId },
-      data: {
-        x: rect.x, y: rect.y, w: rect.w, h: rect.h,
-        priority: input.priority,
-      },
+      data: { x: rect.x, y: rect.y, w: rect.w, h: rect.h },
     });
-    await replaceSelections(input.hotspotId, selection);
     invalidateHeroHotspots();
 
     return {
@@ -479,9 +487,9 @@ export async function updateHotspot(
         x: updated.x, y: updated.y, w: updated.w, h: updated.h,
         priority: updated.priority,
         isActive: updated.isActive,
-        productNames: selection.productNames,
-        brandIds: selection.brandIds,
-        seriesIds: selection.seriesIds,
+        productNames: [],
+        brandIds: [],
+        bindings: {},
       },
     };
   } catch (e) {
@@ -489,14 +497,124 @@ export async function updateHotspot(
   }
 }
 
-/** 软删除 — 只把 isActive 置 false，图片与关联数据保留 */
+/**
+ * L1 维度切换（替代原 Priority 字段语义）：二选一，切换时清空该热点全部选择。
+ */
+export async function setHotspotPriority(
+  hotspotId: string,
+  priority: HotspotPriorityValue,
+): Promise<AdminActionResult> {
+  try {
+    await guardAdmin();
+    await prisma.$transaction([
+      prisma.hotspot.update({ where: { hotspotId }, data: { priority } }),
+      prisma.hotspotProduct.deleteMany({ where: { hotspotId } }),
+      prisma.hotspotBrand.deleteMany({ where: { hotspotId } }),
+      prisma.hotspotBinding.deleteMany({ where: { hotspotId } }),
+    ]);
+    invalidateHeroHotspots();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
+}
+
+/**
+ * L2 主维度多选：整体替换已选集合（BRAND_FIRST → 品牌；PRODUCT_FIRST → 产品），
+ * 同时删除已不再选中项的分支绑定。
+ */
+export async function setHotspotSelection(
+  hotspotId: string,
+  ids: string[],
+): Promise<AdminActionResult> {
+  try {
+    await guardAdmin();
+    const hotspot = await prisma.hotspot.findUnique({
+      where: { hotspotId },
+      select: { priority: true },
+    });
+    if (!hotspot) return { ok: false, message: "Hotspot not found" };
+
+    const kind = bindingKind(hotspot.priority);
+    const clean = [...new Set(ids.map((s) => s.trim()).filter(Boolean))];
+
+    if (hotspot.priority === "BRAND_FIRST") {
+      await prisma.$transaction([
+        prisma.hotspotBrand.deleteMany({ where: { hotspotId } }),
+        ...(clean.length
+          ? [prisma.hotspotBrand.createMany({ data: clean.map((brandId) => ({ hotspotId, brandId })) })]
+          : []),
+        prisma.hotspotBinding.deleteMany({
+          where: { hotspotId, primaryKind: kind, primaryId: { notIn: clean } },
+        }),
+      ]);
+    } else {
+      await prisma.$transaction([
+        prisma.hotspotProduct.deleteMany({ where: { hotspotId } }),
+        ...(clean.length
+          ? [prisma.hotspotProduct.createMany({ data: clean.map((productName) => ({ hotspotId, productName })) })]
+          : []),
+        prisma.hotspotBinding.deleteMany({
+          where: { hotspotId, primaryKind: kind, primaryId: { notIn: clean } },
+        }),
+      ]);
+    }
+    invalidateHeroHotspots();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
+}
+
+/**
+ * Product L3 分支绑定：整体替换焦点产品的品牌集合。
+ * primaryId 为 productName；Brand 模式不配置分支绑定。
+ */
+export async function setHotspotBindings(
+  hotspotId: string,
+  primaryId: string,
+  secondaryIds: string[],
+): Promise<AdminActionResult> {
+  try {
+    await guardAdmin();
+    const hotspot = await prisma.hotspot.findUnique({
+      where: { hotspotId },
+      select: { priority: true },
+    });
+    if (!hotspot) return { ok: false, message: "Hotspot not found" };
+
+    const kind = bindingKind(hotspot.priority);
+    const primary = primaryId.trim();
+    const secondary = [...new Set(secondaryIds.map((s) => s.trim()).filter(Boolean))];
+    if (!primary) return { ok: false, message: "Primary id is required" };
+
+    await prisma.$transaction([
+      prisma.hotspotBinding.deleteMany({
+        where: { hotspotId, primaryKind: kind, primaryId: primary },
+      }),
+      ...(secondary.length
+        ? [prisma.hotspotBinding.createMany({
+            data: secondary.map((secondaryId) => ({
+              hotspotId,
+              primaryKind: kind,
+              primaryId: primary,
+              secondaryId,
+            })),
+          })]
+        : []),
+    ]);
+    invalidateHeroHotspots();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: (e as Error).message };
+  }
+}
+
+/** 删除热点：硬删除，所有选择随级联一并清空 */
 export async function deleteHotspot(hotspotId: string): Promise<AdminActionResult> {
   try {
     await guardAdmin();
-    await prisma.hotspot.update({
-      where: { hotspotId },
-      data: { isActive: false },
-    });
+    await prisma.hotspot.delete({ where: { hotspotId } });
     invalidateHeroHotspots();
     return { ok: true };
   } catch (e) {

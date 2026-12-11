@@ -309,7 +309,6 @@ model Series {
   category    Category     @relation(fields: [categoryId], references: [categoryId], onDelete: Restrict)
   modelPrices   ModelPrice[]   // 系列 → 型号价格 (一对多)
   importBatches ImportBatch[]  // 系列 → 导入批次 (一对多)
-  hotspots      HotspotSeries[]      // 系列 ↔ 热点（多选关联）
 
   @@index([brandId])
   @@index([categoryId])
@@ -370,7 +369,6 @@ model ModelPrice {
   importBatch  ImportBatch?     @relation(fields: [importBatchId], references: [importBatchId])
   cartItems    CartItem[]
   orderItems   SalesOrderItem[]
-  // 热点通过 HotspotSeries → 系列 关联，ModelPrice 不再直接挂热点
 
   @@index([seriesId])
   @@index([brandId])
@@ -378,6 +376,7 @@ model ModelPrice {
   @@index([supplierId])
   @@index([status])
   @@index([model])
+  @@index([productName])
   @@index([slug])
   @@index([importBatchId])
 }
@@ -645,6 +644,7 @@ model HotspotImage {
   imagePath String           // public 下的相对路径，如 /images/line/hero-line-v24.webp
   width     Int              // 原始像素
   height    Int              // 原始像素
+  sortOrder Int      @default(0) // 首页板块顺序（两位数字，从小到大）
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -668,7 +668,7 @@ model Hotspot {
   image     HotspotImage    @relation(fields: [imageId], references: [imageId], onDelete: Cascade)
   products  HotspotProduct[]
   brands    HotspotBrand[]
-  series    HotspotSeries[]
+  bindings  HotspotBinding[]
 
   @@index([imageId])
 }
@@ -699,16 +699,20 @@ model HotspotBrand {
   @@index([brandId])
 }
 
-/// 热点 ↔ 系列（多选）
-model HotspotSeries {
-  id        String   @id @default(cuid())
-  hotspotId String
-  seriesId  String
-  createdAt DateTime @default(now())
-  hotspot   Hotspot  @relation(fields: [hotspotId], references: [hotspotId], onDelete: Cascade)
-  series    Series   @relation(fields: [seriesId], references: [seriesId], onDelete: Cascade)
+/// 热点分支绑定 — 主维度项 → 次维度项（按分支独立保存）
+///   primaryKind = "BRAND"  : primaryId = brandId,     secondaryId = productName（品牌分支下绑定的产品）
+///   primaryKind = "PRODUCT": primaryId = productName, secondaryId = brandId   （产品分支下绑定的品牌）
+/// 未绑定分支（主维度已选但无绑定行）前台展示该主维度项下全部次维度内容。
+model HotspotBinding {
+  id          String   @id @default(cuid())
+  hotspotId   String
+  primaryKind String
+  primaryId   String
+  secondaryId String
+  createdAt   DateTime @default(now())
+  hotspot     Hotspot  @relation(fields: [hotspotId], references: [hotspotId], onDelete: Cascade)
 
-  @@unique([hotspotId, seriesId])
+  @@unique([hotspotId, primaryKind, primaryId, secondaryId])
   @@index([hotspotId])
-  @@index([seriesId])
+  @@index([primaryId])
 }

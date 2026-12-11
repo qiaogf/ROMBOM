@@ -56,6 +56,14 @@ function roleGuard(request: NextRequest): NextResponse {
     return NextResponse.redirect(url);
   }
 
+  // 后台页面权限需区分 Super Admin / 普通 Admin：把真实路径透传给 admin layout，
+  // 由服务端按数据库会话二次判定（Proxy 只能读到角色 cookie，查不了库）。
+  if (pathname.startsWith("/admin")) {
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set("x-admin-pathname", pathname);
+    return NextResponse.next({ request: { headers: requestHeaders } });
+  }
+
   return NextResponse.next();
 }
 

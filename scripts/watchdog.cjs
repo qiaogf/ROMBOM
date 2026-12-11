@@ -159,10 +159,15 @@ async function probeDb() {
 }
 
 // ---------- 探活 2：站点 HTTP ----------
+// 必须带浏览器 UA：proxy.ts 对无 UA 请求限流 5 次/分钟，10s 一次巡检会稳定触发 429，
+// 导致每次巡检都被判为「站点不健康」并可能误重启。
+const PROBE_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 function get(pathname, timeoutMs = 10_000) {
   return new Promise((resolve) => {
     const req = http.get(
-      { host: "127.0.0.1", port: SITE_PORT, path: pathname, timeout: timeoutMs },
+      { host: "127.0.0.1", port: SITE_PORT, path: pathname, timeout: timeoutMs, headers: { "user-agent": PROBE_UA } },
       (res) => {
         let body = "";
         res.setEncoding("utf8");

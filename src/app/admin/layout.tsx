@@ -1,7 +1,14 @@
 import type { ReactNode } from "react";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { LogOut } from "lucide-react";
-import { getAdminSession, clearAdminSession, isSuperAdminEmail } from "@/lib/auth-admin";
+import {
+  getAdminSession,
+  clearAdminSession,
+  isSuperAdminEmail,
+  canAccessAdminPanelPath,
+  ADMIN_ONLY_PRICE_PATH,
+} from "@/lib/auth-admin";
 import { AdminSidebar } from "./_components/AdminSidebar";
 import { AdminPageTitle } from "./_components/AdminPageTitle";
 
@@ -22,6 +29,12 @@ export default async function AdminLayout({
   const session = await getAdminSession();
   if (!session) {
     redirect("/auth/admin-login");
+  }
+
+  // 普通 Admin 仅可访问 Price 页；其余后台页面统一拉回 Price（Super Admin 不受限）。
+  const currentPath = (await headers()).get("x-admin-pathname") ?? "";
+  if (!canAccessAdminPanelPath(session.email, currentPath)) {
+    redirect(ADMIN_ONLY_PRICE_PATH);
   }
 
   return (

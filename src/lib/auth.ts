@@ -1,4 +1,5 @@
 import { cookies, headers } from "next/headers";
+import { cache } from "react";
 import crypto from "crypto";
 import { PrismaClient } from "@/../prisma/generated/client";
 
@@ -73,7 +74,9 @@ export async function generateSession(
   });
 }
 
-export async function getSession(): Promise<Session> {
+// React cache：同一次请求内 getCurrentUserId / getCurrentUser / isAuthenticated
+// 会重复触发会话查询，跨境库单次 RTT 高，去重后每请求最多查一次。
+export const getSession = cache(async (): Promise<Session> => {
   const cookieStore = await cookies();
   const sessionToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
 
@@ -137,7 +140,7 @@ export async function getSession(): Promise<Session> {
     },
     isAuthenticated: true,
   };
-}
+});
 
 export async function getCurrentUserId(): Promise<string | null> {
   const session = await getSession();

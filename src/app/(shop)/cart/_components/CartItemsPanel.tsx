@@ -38,6 +38,9 @@ export function CartItemsPanel({ items, isLoggedIn, actions }: Props) {
     commitQty,
   } = actions;
 
+  // 失效条目：商品/型号关联都为空（例如上传即替换后旧型号被移除，外键被置空）
+  const unavailableCount = items.filter((item) => !item.modelPriceId && !item.productId).length;
+
   return (
     <div className="lg:col-span-1 min-w-0 lg:flex lg:min-h-0 lg:flex-col">
       <div className="overflow-auto max-h-[70dvh] lg:min-h-0 lg:max-h-none lg:flex-1">
@@ -184,7 +187,7 @@ export function CartItemsPanel({ items, isLoggedIn, actions }: Props) {
               <button
                 type="button"
                 onClick={() => void handleSubmitOrder()}
-                disabled={isSubmitting}
+                disabled={isSubmitting || unavailableCount > 0}
                 className="w-full py-2 rounded bg-[#336633] text-white text-[12px] font-bold tracking-wide hover:bg-[#2d5a2d] transition-colors inline-flex items-center justify-center gap-1 disabled:opacity-50"
               >
                 {isSubmitting ? "Submitting..." : "Submit Order"}
@@ -194,7 +197,8 @@ export function CartItemsPanel({ items, isLoggedIn, actions }: Props) {
               <button
                 type="button"
                 onClick={() => actions.startSubmitFlow()}
-                className="w-full py-2 rounded bg-[#336633] text-white text-[12px] font-bold tracking-wide hover:bg-[#2d5a2d] transition-colors inline-flex items-center justify-center gap-1"
+                disabled={unavailableCount > 0}
+                className="w-full py-2 rounded bg-[#336633] text-white text-[12px] font-bold tracking-wide hover:bg-[#2d5a2d] transition-colors inline-flex items-center justify-center gap-1 disabled:opacity-50"
               >
                 Submit Order
                 <ArrowRight className="w-3.5 h-3.5" />

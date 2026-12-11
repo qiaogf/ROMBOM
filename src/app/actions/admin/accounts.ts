@@ -2,6 +2,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { getAdminSession, isSuperAdminEmail } from "@/lib/auth-admin";
+import { revalidatePublicQuotePages } from "@/app/actions/admin/import-batch/lifecycle/revalidate-helpers";
 
 /** 账号类操作（Supplier / Customer / Admin）仅 Super Admin 可执行 */
 async function denyNonSuperAdmin(): Promise<string | null> {
@@ -72,6 +73,9 @@ export async function deleteSupplier(formData: FormData): Promise<{ success: boo
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown error";
     return { success: false, message: `Failed to delete supplier: ${msg}` };
+  } finally {
+    // 该供应商的品牌/系列/型号已从线上移除，需刷新前台报价/类目页缓存
+    await revalidatePublicQuotePages();
   }
 }
 

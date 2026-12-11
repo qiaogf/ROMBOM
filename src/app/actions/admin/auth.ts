@@ -44,7 +44,7 @@ export async function adminLoginAction(formData: FormData): Promise<AdminLoginRe
     // AdminUser 无 lastLoginAt，无法区分"待审"与"被停用"，统一提示
     return {
       success: false,
-      message: "Account is not active. It is either pending super-admin approval or has been deactivated.",
+      message: "Your account is pending super-admin approval. Login available once approved.",
     };
   }
 
@@ -139,7 +139,7 @@ export async function adminRegister(formData: FormData): Promise<{ success: bool
     });
     return {
       success: true,
-      message: "Registration successful. Your account is pending approval by the super admin — you can log in once it is confirmed.",
+      message: "Your account is pending super-admin approval. Login available once approved.",
       adminId: admin.adminId,
     };
   } catch (err) {

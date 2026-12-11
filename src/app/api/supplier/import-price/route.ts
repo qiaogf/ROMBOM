@@ -16,6 +16,7 @@ import {
   parseUploadFile,
 } from "@/lib/import-price-upload";
 import { slugify } from "@/lib/db/types";
+import { replaceSameNamePriceBatches } from "@/app/actions/admin/import-batch/lifecycle/delete";
 
 export const dynamic = "force-dynamic";
 
@@ -267,17 +268,24 @@ export async function POST(request: Request) {
     data: { recordCount: successCount, errorCount: failureCount, seriesId: firstSeriesId },
   });
 
-  // 同一供应商上传同名价格文件仅保留最新批次：删除更早批次。
-  // 暂存行随批次级联删除；已上线 ModelPrice/Product 外键为 ON DELETE SET NULL，线上数据不丢，
-  // 待新批次确认后按 slug 重新关联。
-  await prisma.importBatch.deleteMany({
+  // 同一供应商上传同名价格文件仅保留最新批次：清理旧批次中「新文件已不含」的型号价格行
+  // 与孤儿系列（ModelPrice/Product 的 importBatchId 为 SET NULL，直接删批次会留下孤儿在售行）；
+  // 新文件仍含的型号保留到 Confirm 时按 quoteKey 覆盖，不出现无价窗口。
+  const prevPriceBatches = await prisma.importBatch.findMany({
     where: {
       fileName,
       batchType: "price",
       supplierId: session.supplierId,
       importBatchId: { not: batch.importBatchId },
     },
+    select: { importBatchId: true },
   });
+  if (prevPriceBatches.length > 0) {
+    await replaceSameNamePriceBatches(
+      batch.importBatchId,
+      prevPriceBatches.map((b) => b.importBatchId),
+    );
+  }
 
   return NextResponse.json({
     success: true,

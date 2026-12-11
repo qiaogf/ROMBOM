@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { prisma } from "./prisma";
 import { isHttpsRequest } from "./auth";
 import {
@@ -34,6 +35,24 @@ const SUPER_ADMIN_EMAIL = "406756076@qq.com";
 
 export function isSuperAdminEmail(email: string | null | undefined): boolean {
   return !!email && email.trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase();
+}
+
+/**
+ * 普通 Admin 在 Admin Panel 中唯一可访问的页面：Price（/admin/model-price）。
+ * Super Admin 拥有全部后台页面权限。
+ */
+export const ADMIN_ONLY_PRICE_PATH = "/admin/model-price";
+
+/** 判断某个 AdminUser 是否有权访问指定后台路径 */
+export function canAccessAdminPanelPath(
+  email: string | null | undefined,
+  pathname: string,
+): boolean {
+  if (isSuperAdminEmail(email)) return true;
+  return (
+    pathname === ADMIN_ONLY_PRICE_PATH ||
+    pathname.startsWith(`${ADMIN_ONLY_PRICE_PATH}/`)
+  );
 }
 
 // ── Admin ──
@@ -83,7 +102,9 @@ export async function adminLogin(email: string, password: string) {
   return { adminId: admin.adminId, email: admin.email, name: admin.name };
 }
 
-export async function getAdminSession() {
+// React cache：同一次请求内（layout + page + 嵌套调用）只查一次库。
+// admin layout 与各 admin 页面都会调用本函数，跨境库单次 RTT 0.5–1.7s，去重收益明显。
+export const getAdminSession = cache(async () => {
   const cookieStore = await cookies();
   const adminToken = cookieStore.get(ADMIN_COOKIE)?.value;
   const role = cookieStore.get(ROLE_COOKIE)?.value;
@@ -104,7 +125,7 @@ export async function getAdminSession() {
   }
 
   return admin;
-}
+});
 
 export async function clearAdminSession() {
   const cookieStore = await cookies();
@@ -167,7 +188,8 @@ export async function supplierLogin(email: string, password: string) {
   };
 }
 
-export async function getSupplierSession() {
+// React cache：同一次请求内只查一次库（supplier layout 与页面会重复调用）。
+export const getSupplierSession = cache(async () => {
   const cookieStore = await cookies();
   const supplierToken = cookieStore.get(SUPPLIER_COOKIE)?.value;
   const role = cookieStore.get(ROLE_COOKIE)?.value;
@@ -197,7 +219,7 @@ export async function getSupplierSession() {
     brandIds: supplier.brands.map((b) => b.brandId),
     brands: supplier.brands,
   };
-}
+});
 
 export async function clearSupplierSession() {
   const cookieStore = await cookies();

@@ -68,14 +68,8 @@ export async function loginUnified(data: LoginData): Promise<UnifiedLoginResult>
         };
       }
       if (!customer.isActive) {
-        // 从未登录过的停用账号 = 待 Super Admin 审核；登录过的 = 被停用
-        const pending = !customer.lastLoginAt;
-        return {
-          success: false,
-          message: pending
-            ? "Your account is pending approval by the super admin. You can log in once it is confirmed."
-            : "Account is not active. Please contact support.",
-        };
+        // 买家注册无需审批；停用仅代表账号被禁用
+        return { success: false, message: "Account is not active. Please contact support." };
       }
       if (!verifyPassword(rawPassword, customer.passwordHash)) {
         recordLoginAttempt(email, clientIp, false);
@@ -103,107 +97,109 @@ export async function loginUnified(data: LoginData): Promise<UnifiedLoginResult>
     const cookieStore = await cookies();
     const secureCookie = await isHttpsRequest();
 
-    // ── Supplier ──
-    if (supplier && !supplier.isActive) {
-      // 从未登录过的停用账号 = 待 Super Admin 审核；登录过的 = 被停用
-      const pending = !supplier.lastLoginAt;
-      return {
-        success: false,
-        message: pending
-          ? "Your account is pending approval by the super admin. You can log in once it is confirmed."
-          : "Account is not active. Please contact support.",
-      };
-    }
-    if (supplier && supplier.isActive) {
+    // ── Supplier：先验密码，再判断激活状态（避免错误密码被误判为 pending） ──
+    if (supplier) {
       const { valid, needsUpgrade } = verifyPasswordLegacyCompatible(rawPassword, supplier.passwordHash);
-      if (valid) {
-        if (needsUpgrade) {
-          await prisma.supplier.update({
-            where: { supplierId: supplier.supplierId },
-            data: { passwordHash: hashPassword(rawPassword) },
-          });
-        }
-        cookieStore.set({
-          name: SUPPLIER_COOKIE,
-          value: signSessionToken(supplier.supplierId),
-          httpOnly: true,
-          secure: secureCookie,
-          sameSite: "strict" as const,
-          maxAge: ROLE_SESSION_MAX_AGE,
-          path: "/",
-        });
-        cookieStore.set({
-          name: ROLE_COOKIE,
-          value: "supplier",
-          httpOnly: true,
-          secure: secureCookie,
-          sameSite: "strict" as const,
-          maxAge: ROLE_SESSION_MAX_AGE,
-          path: "/",
-        });
-
+      if (!valid) {
+        recordLoginAttempt(email, getClientIP(await headers()), false);
+        return { success: false, message: "Invalid email or password" };
+      }
+      if (!supplier.isActive) {
+        // 密码正确但未激活：从未登录 = 待审批；登录过 = 被停用
+        const pending = !supplier.lastLoginAt;
+        return {
+          success: false,
+          message: pending
+            ? "Your account is pending super-admin approval. Login available once approved."
+            : "Account is not active. Please contact support.",
+        };
+      }
+      // 密码正确 + 已激活：升级哈希（如有需要）并发放会话
+      if (needsUpgrade) {
         await prisma.supplier.update({
           where: { supplierId: supplier.supplierId },
-          data: { lastLoginAt: new Date() },
+          data: { passwordHash: hashPassword(rawPassword) },
         });
-
-        return {
-          success: true,
-          message: "Login successful",
-          role: "supplier",
-          userId: supplier.supplierId,
-        };
       }
-    }
-
-    // ── Admin ──
-    if (admin && !admin.isActive) {
-      // AdminUser 无 lastLoginAt，无法区分"待审"与"被停用"，统一提示
+      recordLoginAttempt(email, getClientIP(await headers()), true);
+      cookieStore.set({
+        name: SUPPLIER_COOKIE,
+        value: signSessionToken(supplier.supplierId),
+        httpOnly: true,
+        secure: secureCookie,
+        sameSite: "strict" as const,
+        maxAge: ROLE_SESSION_MAX_AGE,
+        path: "/",
+      });
+      cookieStore.set({
+        name: ROLE_COOKIE,
+        value: "supplier",
+        httpOnly: true,
+        secure: secureCookie,
+        sameSite: "strict" as const,
+        maxAge: ROLE_SESSION_MAX_AGE,
+        path: "/",
+      });
+      await prisma.supplier.update({
+        where: { supplierId: supplier.supplierId },
+        data: { lastLoginAt: new Date() },
+      });
       return {
-        success: false,
-        message: "Account is not active. It is either pending super-admin approval or has been deactivated.",
+        success: true,
+        message: "Login successful",
+        role: "supplier",
+        userId: supplier.supplierId,
       };
     }
-    if (admin && admin.isActive) {
+
+    // ── Admin：同样先验密码，pending 仅在密码正确时才告知 ──
+    if (admin) {
       const { valid, needsUpgrade } = verifyPasswordLegacyCompatible(rawPassword, admin.passwordHash);
-      if (valid) {
-        if (needsUpgrade) {
-          await prisma.adminUser.update({
-            where: { adminId: admin.adminId },
-            data: { passwordHash: hashPassword(rawPassword) },
-          });
-        }
-        cookieStore.set({
-          name: ADMIN_COOKIE,
-          value: signSessionToken(admin.adminId),
-          httpOnly: true,
-          secure: secureCookie,
-          sameSite: "strict" as const,
-          maxAge: ROLE_SESSION_MAX_AGE,
-          path: "/",
-        });
-        cookieStore.set({
-          name: ROLE_COOKIE,
-          value: "admin",
-          httpOnly: true,
-          secure: secureCookie,
-          sameSite: "strict" as const,
-          maxAge: ROLE_SESSION_MAX_AGE,
-          path: "/",
-        });
-
-        await prisma.adminUser.update({
-          where: { adminId: admin.adminId },
-          data: { role: "admin" },
-        });
-
+      if (!valid) {
+        recordLoginAttempt(email, getClientIP(await headers()), false);
+        return { success: false, message: "Invalid email or password" };
+      }
+      if (!admin.isActive) {
         return {
-          success: true,
-          message: "Login successful",
-          role: "admin",
-          userId: admin.adminId,
+          success: false,
+          message: "Your account is pending super-admin approval. Login available once approved.",
         };
       }
+      if (needsUpgrade) {
+        await prisma.adminUser.update({
+          where: { adminId: admin.adminId },
+          data: { passwordHash: hashPassword(rawPassword) },
+        });
+      }
+      recordLoginAttempt(email, getClientIP(await headers()), true);
+      cookieStore.set({
+        name: ADMIN_COOKIE,
+        value: signSessionToken(admin.adminId),
+        httpOnly: true,
+        secure: secureCookie,
+        sameSite: "strict" as const,
+        maxAge: ROLE_SESSION_MAX_AGE,
+        path: "/",
+      });
+      cookieStore.set({
+        name: ROLE_COOKIE,
+        value: "admin",
+        httpOnly: true,
+        secure: secureCookie,
+        sameSite: "strict" as const,
+        maxAge: ROLE_SESSION_MAX_AGE,
+        path: "/",
+      });
+      await prisma.adminUser.update({
+        where: { adminId: admin.adminId },
+        data: { role: "admin" },
+      });
+      return {
+        success: true,
+        message: "Login successful",
+        role: "admin",
+        userId: admin.adminId,
+      };
     }
 
     return { success: false, message: "Invalid email or password" };

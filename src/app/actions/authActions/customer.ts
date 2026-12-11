@@ -67,15 +67,15 @@ export async function register(data: RegisterData): Promise<AuthResult> {
         country,
         currency: "USD",
         phone,
-        // 新注册默认停用：须 Super Admin 在 Admin → Customer Confirm 后才能登录
-        isActive: false,
+        // 买家注册无需审批：注册后立即生效，可直接登录
+        isActive: true,
       },
     });
 
-    // 注册成功后不自动登录；账号待 Super Admin 审核通过后方可登录
+    // 注册成功后不自动登录，用户可直接使用新凭据登录
     return {
       success: true,
-      message: "Registration successful. Your account is pending approval by the super admin — you can log in once it is confirmed.",
+      message: "Registration successful! Please log in with your new credentials.",
       userId: customer.customerId,
     };
   } catch (error) {
@@ -118,14 +118,8 @@ export async function login(data: LoginData): Promise<AuthResult> {
     }
 
     if (!customer.isActive) {
-      // 从未登录过的停用账号 = 待 Super Admin 审核；登录过的 = 被停用
-      const pending = !customer.lastLoginAt;
-      return {
-        success: false,
-        message: pending
-          ? "Your account is pending approval by the super admin. You can log in once it is confirmed."
-          : "Account is not active. Please contact support.",
-      };
+      // 买家注册无需审批；停用仅代表账号被禁用
+      return { success: false, message: "Account is not active. Please contact support." };
     }
 
     // 使用安全的密码验证

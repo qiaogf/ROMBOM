@@ -9,14 +9,16 @@ import { getAllCategoriesWithSlug, getAllBrandsWithSlug } from "@/actions/produc
 export const revalidate = 3600;
 
 export default async function ShopLayout({ children }: { children: ReactNode }) {
-  const categories = await getAllCategoriesWithSlug();
-  const brands = await getAllBrandsWithSlug();
+  const [categories, brands] = await Promise.all([
+    getAllCategoriesWithSlug(),
+    getAllBrandsWithSlug(),
+  ]);
 
   return (
     <>
       <Header />
       <div className="flex flex-row flex-1 min-h-0 h-full bg-white">
-        <Suspense fallback={<div className="w-40 md:w-48 bg-slate-50 shrink-0 animate-pulse max-sm:hidden" />}>
+        <Suspense fallback={<div className="w-40 sm:w-[152px] bg-slate-50 shrink-0 animate-pulse max-sm:hidden" />}>
           <Sidebar categories={categories} brands={brands} />
         </Suspense>
         <main className="flex-1 min-h-0 flex flex-col overflow-hidden">

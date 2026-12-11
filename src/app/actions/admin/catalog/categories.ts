@@ -3,14 +3,7 @@
 // Category CRUD server actions.
 
 import { prisma } from "@/lib/prisma";
-import { slugify, ensureUniqueSlug } from "./shared";
-import { revalidatePath, updateTag } from "next/cache";
-
-// 类目变更后让前台导航/类目页立即读取新数据（Next 16：updateTag 立即过期，不用 stale-while-revalidate）
-function refreshCatalogCache() {
-  updateTag("catalog");
-  revalidatePath("/", "layout");
-}
+import { slugify, ensureUniqueSlug, refreshCatalogCache } from "./shared";
 
 // ── 创建 Category ──
 export async function createCategory(formData: FormData): Promise<{ success: boolean; message: string; categoryId?: string }> {

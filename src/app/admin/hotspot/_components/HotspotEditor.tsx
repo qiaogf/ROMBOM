@@ -2,14 +2,17 @@
 
 /**
  * 热点管理主组件
- * 左栏：上传图片（含水印遮挡）/ 图片列表（上下线、删除）/ 预览圈选
- * 右栏：热点表格  Hid | Popt | Ptxt | Bopt | Btxt | Priority | Del
+ * 左栏：上传图片（含水印遮挡）/ 图片列表（上下线、删除）
+ * 右栏：Preview 大画布 —— 热点框选、拖动移位、拉边改大小、右上角 X 删除；
+ *       点击热点弹出级联菜单（替代原 Hotspots 表格），配置即点即存。
  *
- * 交互约定：
- * · Add row —— 点击后进入绘制模式，在预览图上拖一个矩形 → 立即创建 1 个空白热点（纯人工，无智能识别）
- * · 多选下拉（Product / Brand）—— 选项来自真实产品表（ModelPrice），选中即保存并级联收敛
- * · 系列不在后台配置：前台由「产品 + 品牌」自动列出全部系列，再点系列展开型号
- * · 热点之间不允许重叠（服务端校验，容差 0.3 %²）
+ * 级联菜单：
+ *   L1 维度：Brand / Product 二选一（切换即清空全部选择）
+ *   Product：L2 多选全部产品；点击产品聚焦该项，L3 多选其关联品牌，按产品分支保存
+ *   Brand：L2 多选全部品牌；前台直接展开品牌 → 系列 → 型号，无需第三列
+ *   选中项：淡绿背景 + 绿色文字，不使用勾选标记
+ *
+ * 热点之间不允许重叠（服务端校验，容差 0.3 %²）
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,7 +24,11 @@ import {
   listHotspots,
   listImages,
   setImageActive,
-  updateHotspot,
+  setImageSortOrder,
+  setHotspotBindings,
+  setHotspotPriority,
+  setHotspotSelection,
+  updateHotspotRect,
   updateImageDimensions,
   uploadImage,
   type CascadeOptions,
@@ -30,12 +37,10 @@ import {
   type HotspotRow,
 } from "@/app/actions/admin/hotspots";
 import {
-  ChevronDown,
   Image as ImageIcon,
   MapPin,
   Plus,
   Power,
-  Search,
   Trash2,
   Upload,
   X,
@@ -53,19 +58,19 @@ interface Rect {
   h: number;
 }
 
-/** 表格行：所有字段都可直接持久化 */
 interface EditorRow extends Rect {
   hotspotId: string;
   hid: number;
   priority: HotspotPriorityValue;
+  /** L2 已选主维度集合 */
   productNames: string[];
   brandIds: string[];
-  seriesIds: string[];
+  /** 分支绑定：primaryId → secondaryIds */
+  bindings: Record<string, string[]>;
 }
 
 interface Props {
   initialImages: HotspotImageRow[];
-  initialOptions: CascadeOptions;
 }
 
 interface Msg {
@@ -73,13 +78,82 @@ interface Msg {
   text: string;
 }
 
-type SelectField = "productNames" | "brandIds";
+/** 框体拖拽 / 改大小状态（挂在 ref 上，mousemove 直改 rows） */
+interface DragState {
+  kind: "move" | "resize";
+  handle: string;
+  hotspotId: string;
+  startX: number;
+  startY: number;
+  orig: Rect;
+  moved: boolean;
+  onMove: (e: MouseEvent) => void;
+  onUp: (e: MouseEvent) => void;
+}
+
+/** 8 个改大小手柄：位置类名 + 对应光标 */
+const HANDLES = [
+  { id: "nw", cls: "-left-1 -top-1 cursor-nwse-resize" },
+  { id: "n", cls: "left-1/2 -top-1 -translate-x-1/2 cursor-ns-resize" },
+  { id: "ne", cls: "-right-1 -top-1 cursor-nesw-resize" },
+  { id: "e", cls: "-right-1 top-1/2 -translate-y-1/2 cursor-ew-resize" },
+  { id: "se", cls: "-right-1 -bottom-1 cursor-nwse-resize" },
+  { id: "s", cls: "left-1/2 -bottom-1 -translate-x-1/2 cursor-ns-resize" },
+  { id: "sw", cls: "-left-1 -bottom-1 cursor-nesw-resize" },
+  { id: "w", cls: "-left-1 top-1/2 -translate-y-1/2 cursor-ew-resize" },
+] as const;
+
+const MENU_W = 380;
+const MENU_ITEM_HEIGHT = 28;
+const MENU_LIST_MAX_HEIGHT = MENU_ITEM_HEIGHT * 15 + 4;
+
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+function toggleValue(values: string[], id: string): string[] {
+  return values.includes(id) ? values.filter((v) => v !== id) : [...values, id];
+}
+
+function toEditorRow(h: HotspotRow): EditorRow {
+  return {
+    hotspotId: h.hotspotId,
+    hid: h.hid,
+    x: h.x,
+    y: h.y,
+    w: h.w,
+    h: h.h,
+    priority: h.priority,
+    productNames: h.productNames,
+    brandIds: h.brandIds,
+    bindings: h.bindings,
+  };
+}
+
+/** 二级菜单单选后作为下级关联项来源的那个上级项 */
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new window.Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+/** 按首页顺序号升序排列（稳定排序，数字相同时保持服务端返回的上传先后） */
+function sortImagesByOrder(list: HotspotImageRow[]): HotspotImageRow[] {
+  return [...list].sort((a, b) => a.sortOrder - b.sortOrder);
+}
+
+/** 顺序号显示为两位数字 */
+function padOrder(n: number): string {
+  return String(n).padStart(2, "0");
+}
 
 // =================================================================
 // Component
 // =================================================================
 
-export default function HotspotEditor({ initialImages, initialOptions }: Props) {
+export default function HotspotEditor({ initialImages }: Props) {
   const [images, setImages] = useState<HotspotImageRow[]>(initialImages);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(
     initialImages[0]?.imageId ?? null,
@@ -88,17 +162,22 @@ export default function HotspotEditor({ initialImages, initialOptions }: Props) 
   const [loadingRows, setLoadingRows] = useState(false);
   const [drawMode, setDrawMode] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [savingRow, setSavingRow] = useState<string | null>(null);
+  const [savingHotspotId, setSavingHotspotId] = useState<string | null>(null);
   const [msg, setMsg] = useState<Msg | null>(null);
 
-  // 级联选项缓存（按热点；签名不一致时重新拉取）
-  const [optionCache, setOptionCache] = useState<
-    Record<string, { sig: string; data: CascadeOptions }>
-  >({});
-  const [loadingOptionsFor, setLoadingOptionsFor] = useState<string | null>(null);
+  // 级联菜单：当前展开的热点 + 选项缓存
+  const [selectedHotspotId, setSelectedHotspotId] = useState<string | null>(null);
+  const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
+  /** 三级菜单当前聚焦的二级项（点击二级即切换，不落库） */
+  const [focus, setFocus] = useState<string | null>(null);
+  const [optionsCache, setOptionsCache] = useState<Record<string, CascadeOptions>>({});
+  const [loadingKey, setLoadingKey] = useState<string | null>(null);
 
   // 上传：Images 行右侧唯一按钮，选文件 → 遮挡水印 → 直接上传
   const [uploading, setUploading] = useState(false);
+
+  // 首页顺序号（两位数字）：编辑中的文本，失焦后保存并重排
+  const [orderDraft, setOrderDraft] = useState<Record<string, string>>({});
 
   // 水印遮挡
   const [pendingFile, setPendingFile] = useState<File | null>(null);
@@ -108,10 +187,42 @@ export default function HotspotEditor({ initialImages, initialOptions }: Props) 
   const wmWrapRef = useRef<HTMLDivElement>(null);
   const [wmBusy, setWmBusy] = useState(false);
 
-  // 预览圈选
+  // 预览圈选（新增热点）
   const imgWrapRef = useRef<HTMLDivElement>(null);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [dragRect, setDragRect] = useState<Rect | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+
+  // 最新 rows / 选中项的 ref（窗口级 mouseup 回调里读取，避免闭包过期与渲染期副作用）
+  const rowsRef = useRef<EditorRow[]>(rows);
+  useEffect(() => {
+    rowsRef.current = rows;
+  }, [rows]);
+  /** 保存串行队列：跨境写入较慢，避免连续点击导致服务端写入乱序 */
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve());
+  const runSave = (task: () => Promise<void>) => {
+    saveChain.current = saveChain.current.then(task, task);
+  };
+  /** 局部更新单个热点行（其余行保持不变） */
+  const patchRow = (hotspotId: string, patch: Partial<EditorRow>) =>
+    setRows((cur) => cur.map((r) => (r.hotspotId === hotspotId ? { ...r, ...patch } : r)));
+  /** 保存失败时用整行快照回滚 */
+  const restoreRow = (row: EditorRow) =>
+    setRows((cur) => cur.map((r) => (r.hotspotId === row.hotspotId ? row : r)));
+  const selectedIdRef = useRef<string | null>(selectedHotspotId);
+  useEffect(() => {
+    selectedIdRef.current = selectedHotspotId;
+  }, [selectedHotspotId]);
+  // 卸载时清理窗口级拖拽监听
+  useEffect(
+    () => () => {
+      if (dragRef.current) {
+        window.removeEventListener("mousemove", dragRef.current.onMove);
+        dragRef.current = null;
+      }
+    },
+    [],
+  );
 
   // =================================================================
   // 派生数据
@@ -122,21 +233,10 @@ export default function HotspotEditor({ initialImages, initialOptions }: Props) 
     [images, selectedImageId],
   );
 
-  const emptyOptions = useMemo<CascadeOptions>(
-    () => ({ products: [], brands: [] }),
-    [],
+  const selectedRow = useMemo(
+    () => rows.find((r) => r.hotspotId === selectedHotspotId) ?? null,
+    [rows, selectedHotspotId],
   );
-
-  /** 品牌名称字典（初始全量 + 已加载的级联选项） */
-  const nameMaps = useMemo(() => {
-    const brands = new Map<string, string>();
-    const absorb = (d: CascadeOptions) => {
-      d.brands.forEach((b) => brands.set(b.brandId, b.brandName));
-    };
-    absorb(initialOptions);
-    Object.values(optionCache).forEach((c) => absorb(c.data));
-    return { brands };
-  }, [initialOptions, optionCache]);
 
   // =================================================================
   // 数据加载
@@ -148,7 +248,10 @@ export default function HotspotEditor({ initialImages, initialOptions }: Props) 
     setRowsForImage(selectedImageId);
     setRows([]);
     setDrawMode(false);
-    setOptionCache({});
+    setSelectedHotspotId(null);
+    setMenuPos(null);
+    setFocus(null);
+    setOptionsCache({});
     setLoadingRows(Boolean(selectedImageId));
   }
 
@@ -176,114 +279,312 @@ export default function HotspotEditor({ initialImages, initialOptions }: Props) 
     return () => window.clearTimeout(t);
   }, [msg]);
 
+  /** 级联选项缓存：key = `${hotspotId}|${priority}|${focused}`，多签名并存避免并发请求相互覆盖 */
   const ensureOptions = useCallback(
-    async (row: EditorRow) => {
-      const sig = signatureOf(row);
-      if (optionCache[row.hotspotId]?.sig === sig) return;
-      setLoadingOptionsFor(row.hotspotId);
+    async (hotspotId: string, priority: HotspotPriorityValue, focused: string | null) => {
+      const key = `${hotspotId}|${priority}|${focused ?? ""}`;
+      if (optionsCache[key]) return;
+      setLoadingKey(key);
       try {
-        const data = await getCascadeOptions({
-          productNames: row.productNames,
-          brandIds: row.brandIds,
-        });
-        setOptionCache((prev) => ({ ...prev, [row.hotspotId]: { sig, data } }));
+        const data = await getCascadeOptions({ priority, focused });
+        setOptionsCache((prev) => ({ ...prev, [key]: data }));
       } catch {
         setMsg({ kind: "err", text: "Failed to load options" });
       } finally {
-        setLoadingOptionsFor((cur) => (cur === row.hotspotId ? null : cur));
+        setLoadingKey((cur) => (cur === key ? null : cur));
       }
     },
-    [optionCache],
+    [optionsCache],
   );
 
-  // Product 优先时，Brand Text 展示「与所选产品关联的品牌」（由后端从产品表推导）。
-  // 此处仅负责初次加载已有 PRODUCT_FIRST 行时的级联选项拉取；
-  // 产品/Priority 变更后的刷新由 changeSelection / changePriority 触发。
-  useEffect(() => {
-    for (const r of rows) {
-      if (r.priority === "PRODUCT_FIRST" && r.productNames.length > 0) {
-        // 异步服务端查询，写入 optionCache（非同步级联 state）
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        void ensureOptions(r);
+  // =================================================================
+  // 级联菜单操作（即点即存）
+  // =================================================================
+
+  const openMenu = useCallback(
+    (row: EditorRow) => {
+      const wrap = imgWrapRef.current;
+      if (!wrap) return;
+      const box = wrap.getBoundingClientRect();
+      const MENU_H = MENU_LIST_MAX_HEIGHT;
+      let left = box.left + ((row.x + row.w) / 100) * box.width + 8;
+      if (left + MENU_W > window.innerWidth - 8) {
+        left = box.left + (row.x / 100) * box.width - MENU_W - 8;
       }
-    }
-    // 仅在 rows 引用整体变化时执行一次（按行 sig 去重由 ensureOptions 内部处理）
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows]);
+      left = Math.max(8, Math.min(left, window.innerWidth - MENU_W - 8));
+      let top = box.top + (row.y / 100) * box.height;
+      top = Math.max(8, Math.min(top, window.innerHeight - MENU_H - 8));
+      setMenuPos({ left, top });
+      setSelectedHotspotId(row.hotspotId);
+      // Product 重新打开时聚焦首个已选产品；Brand 没有第三列
+      const f = row.priority === "PRODUCT_FIRST" ? (row.productNames[0] ?? null) : null;
+      setFocus(f);
+      // 主列表（空聚焦键）与聚焦项关联列表（聚焦键）分别缓存，重开后两份都要确保存在，
+      // 否则刷新页面后二级菜单会停留在 "No options"
+      if (f) void ensureOptions(row.hotspotId, row.priority, f);
+      void ensureOptions(row.hotspotId, row.priority, null);
+    },
+    [ensureOptions],
+  );
 
-  // =================================================================
-  // 行持久化
-  // =================================================================
+  /** 从当前 rows + selectedHotspotId 查找热点行（避免 render 期传递整个 row 对象） */
+  const getRow = (): EditorRow | null =>
+    rows.find((r) => r.hotspotId === selectedHotspotId) ?? null;
 
-  const persistRow = async (next: EditorRow, prev: EditorRow) => {
-    setRows((cur) => cur.map((r) => (r.hotspotId === next.hotspotId ? next : r)));
-    setSavingRow(next.hotspotId);
+  /** 一级菜单维度自由切换：切换即清空全部选择，重新从一级开始 */
+  const switchDimension = async (priority: HotspotPriorityValue) => {
+    const row = getRow();
+    if (!row || row.priority === priority) return;
+    setSavingHotspotId(row.hotspotId);
     try {
-      const res = await updateHotspot({
-        hotspotId: next.hotspotId,
-        x: next.x,
-        y: next.y,
-        w: next.w,
-        h: next.h,
-        priority: next.priority,
-        productNames: next.productNames,
-        brandIds: next.brandIds,
-        seriesIds: next.seriesIds,
-      });
+      const res = await setHotspotPriority(row.hotspotId, priority);
       if (!res.ok) {
-        setRows((cur) => cur.map((r) => (r.hotspotId === prev.hotspotId ? prev : r)));
-        setMsg({ kind: "err", text: res.message ?? "Failed to save hotspot" });
+        setMsg({ kind: "err", text: res.message ?? "Failed to switch dimension" });
+        return;
       }
-    } catch (e) {
-      setRows((cur) => cur.map((r) => (r.hotspotId === prev.hotspotId ? prev : r)));
-      setMsg({ kind: "err", text: (e as Error).message });
+      patchRow(row.hotspotId, { priority, productNames: [], brandIds: [], bindings: {} });
+      setFocus(null);
+      void ensureOptions(row.hotspotId, priority, null);
     } finally {
-      setSavingRow(null);
-    }
-  };
-
-  const changeSelection = (row: EditorRow, field: SelectField, next: string[]) => {
-    const updated = { ...row, [field]: next };
-    void persistRow(updated, row);
-    // Product 优先且产品变更：刷新关联品牌（Brand Text 展示用）
-    if (updated.priority === "PRODUCT_FIRST" && field === "productNames") {
-      void ensureOptions(updated);
+      setSavingHotspotId(null);
     }
   };
 
   /**
-   * 切换 Priority：两级菜单只能由一个维度驱动，
-   * 切到 BRAND_FIRST 清空产品；切到 PRODUCT_FIRST 清空品牌
+   * 二级菜单点击（Product 三态）：
+   *   未选中 → 选中并聚焦，三级菜单显示其关联品牌
+   *   已选中但非当前聚焦 → 仅聚焦，查看 / 修改其已保存的品牌绑定（选择不变，不落库）
+   *   已是当前聚焦项 → 再次点击取消选中，同步清理该分支绑定
+   * Brand 模式无三级配置，保持点击即选中 / 取消。
    */
-  const changePriority = (row: EditorRow, priority: HotspotPriorityValue) => {
-    const next: EditorRow =
-      priority === "BRAND_FIRST"
-        ? { ...row, priority, productNames: [] }
-        : { ...row, priority, brandIds: [] };
-    void persistRow(next, row);
-    // 切到 Product 优先且已有产品：拉取关联品牌展示在 Brand Text
-    if (next.priority === "PRODUCT_FIRST" && next.productNames.length > 0) {
-      void ensureOptions(next);
+  const togglePrimary = async (id: string) => {
+    const row = getRow();
+    if (!row) return;
+    const isBrand = row.priority === "BRAND_FIRST";
+    const prevRow = row;
+    const prevFocus = focus;
+    const current = isBrand ? row.brandIds : row.productNames;
+    const focusOnly = !isBrand && current.includes(id) && focus !== id;
+    const next = focusOnly ? current : toggleValue(current, id);
+    // 与服务端 setHotspotSelection 一致：取消选中的主维度项时，其分支绑定一并清理，
+    // 否则重新选中该项时三级菜单会残留已失效的绿色选中态
+    const nextBindings: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(row.bindings)) {
+      if (next.includes(k)) nextBindings[k] = v;
+    }
+    patchRow(
+      row.hotspotId,
+      isBrand
+        ? { brandIds: next, bindings: nextBindings }
+        : { productNames: next, bindings: nextBindings },
+    );
+
+    if (row.priority === "PRODUCT_FIRST") {
+      const nextFocus = next.includes(id) ? id : focus === id ? (next[0] ?? null) : focus;
+      setFocus(nextFocus);
+      void ensureOptions(row.hotspotId, row.priority, nextFocus);
+    } else if (focus) {
+      setFocus(null);
+    }
+
+    // 仅切换聚焦对象时选择未变，无需保存
+    if (focusOnly) return;
+
+    setSavingHotspotId(row.hotspotId);
+    runSave(async () => {
+      const revert = () => {
+        restoreRow(prevRow);
+        if (row.priority === "PRODUCT_FIRST") {
+          setFocus(prevFocus);
+          void ensureOptions(row.hotspotId, row.priority, prevFocus);
+        }
+      };
+      try {
+        const res = await setHotspotSelection(row.hotspotId, next);
+        if (!res.ok) {
+          revert();
+          setMsg({ kind: "err", text: res.message ?? "Failed to save selection" });
+        }
+      } catch (e) {
+        revert();
+        setMsg({ kind: "err", text: (e as Error).message });
+      } finally {
+        setSavingHotspotId(null);
+      }
+    });
+  };
+
+  /** Product 三级菜单多选：写入当前聚焦产品的品牌绑定 */
+  const toggleSecondary = async (secondaryId: string) => {
+    const row = getRow();
+    if (!row || row.priority !== "PRODUCT_FIRST") return;
+    const focused = focus;
+    if (!focused) return;
+    const latest = row;
+    const prevRow = latest;
+    const next = toggleValue(latest.bindings[focused] ?? [], secondaryId);
+    const nextBindings = { ...latest.bindings };
+    if (next.length) nextBindings[focused] = next;
+    else delete nextBindings[focused];
+    patchRow(row.hotspotId, { bindings: nextBindings });
+    setSavingHotspotId(row.hotspotId);
+    runSave(async () => {
+      try {
+        const res = await setHotspotBindings(row.hotspotId, focused, next);
+        if (!res.ok) {
+          restoreRow(prevRow);
+          setMsg({ kind: "err", text: res.message ?? "Failed to save binding" });
+        }
+      } catch (e) {
+        restoreRow(prevRow);
+        setMsg({ kind: "err", text: (e as Error).message });
+      } finally {
+        setSavingHotspotId(null);
+      }
+    });
+  };
+
+  // =================================================================
+  // 热点框：单击开菜单 / 拖动移位 / 手柄改大小 / X 删除
+  // =================================================================
+
+  const percentOf = (e: { clientX: number; clientY: number }) => {
+    const wrap = imgWrapRef.current;
+    if (!wrap) return { x: 0, y: 0 };
+    const box = wrap.getBoundingClientRect();
+    return {
+      x: ((e.clientX - box.left) / box.width) * 100,
+      y: ((e.clientY - box.top) / box.height) * 100,
+    };
+  };
+
+  const persistRect = async (hotspotId: string, rect: Rect, orig: Rect) => {
+    setSavingHotspotId(hotspotId);
+    try {
+      const res = await updateHotspotRect({
+        hotspotId,
+        x: rect.x,
+        y: rect.y,
+        w: rect.w,
+        h: rect.h,
+      });
+      if (!res.ok) {
+        patchRow(hotspotId, orig);
+        setMsg({ kind: "err", text: res.message ?? "Failed to save hotspot" });
+      }
+    } catch (e) {
+      patchRow(hotspotId, orig);
+      setMsg({ kind: "err", text: (e as Error).message });
+    } finally {
+      setSavingHotspotId(null);
     }
   };
 
+  const startDrag = (e: React.MouseEvent, row: EditorRow, kind: "move" | "resize", handle: string) => {
+    if (drawMode || busy || !imgWrapRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const start = percentOf(e);
+    const applyRect = (rect: Rect) => patchRow(row.hotspotId, rect);
+
+    const onMove = (ev: MouseEvent) => {
+      const state = dragRef.current;
+      if (!state) return;
+      const p = percentOf(ev);
+      const dx = p.x - state.startX;
+      const dy = p.y - state.startY;
+      if (!state.moved && Math.abs(dx) < 0.2 && Math.abs(dy) < 0.2) return;
+      if (!state.moved) {
+        // 首次确认移动：关闭菜单，避免框体移走后菜单位置失效
+        state.moved = true;
+        setSelectedHotspotId(null);
+        setMenuPos(null);
+      }
+      let rect: Rect;
+      if (state.kind === "move") {
+        rect = {
+          x: clamp(state.orig.x + dx, 0, 100 - state.orig.w),
+          y: clamp(state.orig.y + dy, 0, 100 - state.orig.h),
+          w: state.orig.w,
+          h: state.orig.h,
+        };
+      } else {
+        let { x, y, w, h } = state.orig;
+        const hd = state.handle;
+        if (hd.includes("e")) w = state.orig.w + dx;
+        if (hd.includes("s")) h = state.orig.h + dy;
+        if (hd.includes("w")) { x = state.orig.x + dx; w = state.orig.w - dx; }
+        if (hd.includes("n")) { y = state.orig.y + dy; h = state.orig.h - dy; }
+        const right = state.orig.x + state.orig.w;
+        const bottom = state.orig.y + state.orig.h;
+        x = clamp(x, 0, Math.max(0, right - 0.3));
+        y = clamp(y, 0, Math.max(0, bottom - 0.3));
+        w = clamp(w, 0.3, 100 - x);
+        h = clamp(h, 0.3, 100 - y);
+        if (hd.includes("w")) w = right - x;
+        if (hd.includes("n")) h = bottom - y;
+        rect = { x, y, w, h };
+      }
+      applyRect(rect);
+    };
+
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      const state = dragRef.current;
+      dragRef.current = null;
+      if (!state) return;
+      if (!state.moved) {
+        // 单击：开 / 关菜单
+        if (selectedIdRef.current === state.hotspotId) {
+          setSelectedHotspotId(null);
+          setMenuPos(null);
+        } else {
+          openMenu(row);
+        }
+        return;
+      }
+      const latest = rowsRef.current.find((r) => r.hotspotId === state.hotspotId);
+      if (latest) void persistRect(state.hotspotId, latest, state.orig);
+    };
+
+    dragRef.current = {
+      kind,
+      handle,
+      hotspotId: row.hotspotId,
+      startX: start.x,
+      startY: start.y,
+      orig: { x: row.x, y: row.y, w: row.w, h: row.h },
+      moved: false,
+      onMove,
+      onUp,
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp, { once: true });
+  };
+
   const onDeleteRow = async (row: EditorRow) => {
-    if (!confirm(`Delete hotspot ${row.hid}?`)) return;
+    if (!confirm(`Delete hotspot ${row.hid}? All of its selections will be cleared.`)) return;
     const res = await deleteHotspot(row.hotspotId);
     if (!res.ok) {
       setMsg({ kind: "err", text: res.message ?? "Failed to delete hotspot" });
       return;
     }
     setRows((cur) => cur.filter((r) => r.hotspotId !== row.hotspotId));
-    setOptionCache((prev) => {
-      const copy = { ...prev };
-      delete copy[row.hotspotId];
+    if (selectedHotspotId === row.hotspotId) {
+      setSelectedHotspotId(null);
+      setMenuPos(null);
+    }
+    setOptionsCache((prev) => {
+      const copy: Record<string, CascadeOptions> = {};
+      Object.entries(prev).forEach(([k, v]) => {
+        if (!k.startsWith(`${row.hotspotId}|`)) copy[k] = v;
+      });
       return copy;
     });
   };
 
   // =================================================================
-  // 新增：Add row（人工拖拽）
+  // 新增热点：Add hotspot → 图片框选
   // =================================================================
 
   const onPreviewMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -297,7 +598,7 @@ export default function HotspotEditor({ initialImages, initialOptions }: Props) 
   };
 
   const onPreviewMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!dragStartGuard(dragStart) || !imgWrapRef.current) return;
+    if (!dragStart || !imgWrapRef.current) return;
     const box = imgWrapRef.current.getBoundingClientRect();
     const cx = ((e.clientX - box.left) / box.width) * 100;
     const cy = ((e.clientY - box.top) / box.height) * 100;
@@ -325,19 +626,18 @@ export default function HotspotEditor({ initialImages, initialOptions }: Props) 
         y: rect.y,
         w: rect.w,
         h: rect.h,
-        productNames: [],
-        brandIds: [],
-        seriesIds: [],
-        priority: "BRAND_FIRST",
       });
       const created = res.data;
       if (!res.ok || !created) {
+        setDrawMode(false);
         setMsg({ kind: "err", text: res.message ?? "Failed to create hotspot" });
         return;
       }
-      setRows((cur) => [...cur, toEditorRow(created)]);
+      const row = toEditorRow(created);
+      setRows((cur) => [...cur, row]);
       setDrawMode(false);
       setMsg({ kind: "ok", text: `Hotspot ${created.hid} created` });
+      openMenu(row);
     } catch (e) {
       setMsg({ kind: "err", text: (e as Error).message });
     } finally {
@@ -348,6 +648,31 @@ export default function HotspotEditor({ initialImages, initialOptions }: Props) 
   // =================================================================
   // 图片上传 / 上下线 / 删除
   // =================================================================
+
+  /** 顺序号提交：两位数字 0-99，保存后按新数字重排；失败回滚 */
+  const commitSortOrder = async (img: HotspotImageRow, raw: string) => {
+    setOrderDraft((cur) => {
+      const next = { ...cur };
+      delete next[img.imageId];
+      return next;
+    });
+    const digits = raw.replace(/\D/g, "").slice(0, 2);
+    if (digits === "") return;
+    const order = clamp(Number.parseInt(digits, 10), 0, 99);
+    if (order === img.sortOrder) return;
+
+    const prev = images;
+    setImages((cur) =>
+      sortImagesByOrder(
+        cur.map((it) => (it.imageId === img.imageId ? { ...it, sortOrder: order } : it)),
+      ),
+    );
+    const res = await setImageSortOrder(img.imageId, order);
+    if (!res.ok) {
+      setImages(prev);
+      setMsg({ kind: "err", text: res.message ?? "Failed to update order" });
+    }
+  };
 
   const onToggleImageActive = async (imgId: string, next: boolean) => {
     const res = await setImageActive(imgId, next);
@@ -508,35 +833,34 @@ export default function HotspotEditor({ initialImages, initialOptions }: Props) 
         ) : null}
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[380px_1fr]">
-        {/* ---------- LEFT ---------- */}
-        <div className="flex min-h-0 min-w-0 flex-col gap-3">
-          {/* Image list + Upload（唯一上传入口） */}
-          <div className="max-h-[190px] shrink-0 overflow-y-auto rounded border border-slate-200 bg-white">
-            <div className="flex items-center justify-between border-b border-slate-100 px-2 py-1.5">
-              <span className="text-[11px] font-bold text-slate-600">Images</span>
-              <label
-                className={`inline-flex cursor-pointer items-center gap-1 rounded border border-emerald-500 px-1.5 py-0.5 text-[11px] text-emerald-600 hover:bg-emerald-50 ${
-                  uploading ? "pointer-events-none opacity-50" : ""
-                }`}
-              >
-                <Upload className="h-3 w-3" />
-                {uploading ? "..." : "Upload"}
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (f) openMaskDialog(f);
-                  }}
-                />
-              </label>
-            </div>
-            {images.length === 0 ? (
-              <div className="px-2 py-3 text-center text-[11px] text-slate-400">No images yet</div>
-            ) : (
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[calc(360px_-_7ch)_1fr]">
+        {/* ---------- LEFT：Images ---------- */}
+        <div className="flex min-h-0 min-w-0 flex-col rounded border border-slate-200 bg-white">
+          <div className="flex items-center justify-between border-b border-slate-100 px-2 py-1.5">
+            <span className="text-[11px] font-bold text-slate-600">Images</span>
+            <label
+              className={`inline-flex cursor-pointer items-center gap-1 rounded border border-emerald-500 px-1.5 py-0.5 text-[11px] text-emerald-600 hover:bg-emerald-50 ${
+                uploading ? "pointer-events-none opacity-50" : ""
+              }`}
+            >
+              <Upload className="h-3 w-3" />
+              {uploading ? "..." : "Upload"}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) openMaskDialog(f);
+                }}
+              />
+            </label>
+          </div>
+          {images.length === 0 ? (
+            <div className="px-2 py-3 text-center text-[11px] text-slate-400">No images yet</div>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto">
               <ul>
                 {images.map((img) => {
                   const active = img.imageId === selectedImageId;
@@ -553,10 +877,34 @@ export default function HotspotEditor({ initialImages, initialOptions }: Props) 
                         <div className="truncate text-[11px] font-semibold text-slate-800">
                           {img.name}
                         </div>
-                        <div className="text-[10px] text-slate-400">
-                          {img.width}×{img.height}
-                        </div>
                       </div>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={2}
+                        value={orderDraft[img.imageId] ?? padOrder(img.sortOrder)}
+                        onChange={(e) => {
+                          const v = e.target.value.replace(/\D/g, "").slice(0, 2);
+                          setOrderDraft((cur) => ({ ...cur, [img.imageId]: v }));
+                        }}
+                        onBlur={(e) => void commitSortOrder(img, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.currentTarget.blur();
+                          if (e.key === "Escape") {
+                            setOrderDraft((cur) => {
+                              const next = { ...cur };
+                              delete next[img.imageId];
+                              return next;
+                            });
+                            e.currentTarget.blur();
+                          }
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        className="h-5 w-8 shrink-0 rounded border border-slate-300 bg-white px-0.5 text-center text-[10px] tabular-nums text-slate-700 focus:border-emerald-500 focus:outline-none"
+                        aria-label={`Homepage order for ${img.name}`}
+                        title="Homepage order (00-99)"
+                      />
                       <span
                         className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-semibold ${
                           img.isActive
@@ -597,239 +945,176 @@ export default function HotspotEditor({ initialImages, initialOptions }: Props) 
                   );
                 })}
               </ul>
-            )}
-          </div>
-
-          {/* Preview */}
-          <div className="shrink-0 overflow-hidden rounded border border-slate-200 bg-white">
-            <div className="flex items-center justify-between border-b border-slate-100 px-2 py-1.5">
-              <span className="text-[11px] font-bold text-slate-600">
-                {drawMode ? "Drag on the image to place a hotspot" : "Preview"}
-              </span>
-              {drawMode ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDrawMode(false);
-                    setDragStart(null);
-                    setDragRect(null);
-                  }}
-                  className="text-[10px] text-slate-500 hover:text-rose-500"
-                >
-                  Cancel
-                </button>
-              ) : dragRect ? (
-                <span className="text-emerald-600">
-                  {dragRect.w.toFixed(1)}×{dragRect.h.toFixed(1)}
-                </span>
-              ) : null}
             </div>
-            {!currentImage ? (
-              <div className="py-8 text-center text-[11px] text-slate-400">
-                Select or upload an image
-              </div>
-            ) : (
-              <div
-                ref={imgWrapRef}
-                className={`relative select-none bg-slate-100 ${
-                  drawMode ? "cursor-crosshair" : "cursor-default"
-                }`}
-                style={{
-                  aspectRatio: `${currentImage.width || 16}/${currentImage.height || 9}`,
-                }}
-                onMouseDown={onPreviewMouseDown}
-                onMouseMove={onPreviewMouseMove}
-                onMouseUp={() => void onPreviewMouseUp()}
-                onMouseLeave={() => void onPreviewMouseUp()}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={currentImage.imagePath}
-                  alt={currentImage.name}
-                  draggable={false}
-                  className="pointer-events-none absolute inset-0 h-full w-full object-contain"
-                  onLoad={(e) => {
-                    const img = e.currentTarget;
-                    if (currentImage.width === 0 || currentImage.height === 0) {
-                      const w = img.naturalWidth;
-                      const h = img.naturalHeight;
-                      if (w > 0 && h > 0) {
-                        setImages((prev) =>
-                          prev.map((i) =>
-                            i.imageId === currentImage.imageId ? { ...i, width: w, height: h } : i,
-                          ),
-                        );
-                        void updateImageDimensions(currentImage.imageId, w, h);
-                      }
-                    }
-                  }}
-                />
-                {rows.map((r) => (
-                  <div
-                    key={r.hotspotId}
-                    className="pointer-events-none absolute border-2 border-emerald-500 bg-emerald-500/10"
-                    style={{
-                      left: `${r.x}%`,
-                      top: `${r.y}%`,
-                      width: `${r.w}%`,
-                      height: `${r.h}%`,
-                    }}
-                  >
-                    <span className="absolute -left-1 -top-3 rounded bg-slate-800 px-1 text-[9px] text-white">
-                      {r.hid}
-                    </span>
-                  </div>
-                ))}
-                {dragRect && dragRect.w >= 0.5 && dragRect.h >= 0.5 ? (
-                  <div
-                    className="pointer-events-none absolute border-2 border-dashed border-violet-600 bg-violet-500/10"
-                    style={{
-                      left: `${dragRect.x}%`,
-                      top: `${dragRect.y}%`,
-                      width: `${dragRect.w}%`,
-                      height: `${dragRect.h}%`,
-                    }}
-                  />
-                ) : null}
-              </div>
-            )}
-          </div>
+          )}
         </div>
 
-        {/* ---------- RIGHT: hotspot table ---------- */}
+        {/* ---------- RIGHT：Preview ---------- */}
         <div className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded border border-slate-200 bg-white">
           <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-2 py-1.5">
             <div className="text-[11px] font-bold text-slate-600">
-              Hotspots{" "}
-              {selectedImageId ? (
-                <span className="font-normal text-slate-400">({rows.length})</span>
-              ) : null}
+              Preview{" "}
+              {selectedImageId ? <span className="font-normal text-slate-400">({rows.length})</span> : null}
             </div>
             {selectedImageId ? (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDrawMode((v) => !v);
-                    setMsg(null);
-                  }}
-                  className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-white ${
-                    drawMode ? "bg-amber-600" : "bg-emerald-600"
-                  }`}
-                >
-                  <Plus className="h-3 w-3" />
-                  {drawMode ? "Drag on image..." : "Add row"}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawMode((v) => !v);
+                  setDragStart(null);
+                  setDragRect(null);
+                  setSelectedHotspotId(null);
+                  setMenuPos(null);
+                  setMsg(null);
+                }}
+                className={`inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-white ${
+                  drawMode ? "bg-amber-600" : "bg-emerald-600"
+                }`}
+              >
+                <Plus className="h-3 w-3" />
+                {drawMode ? "Drawing... (click to cancel)" : "Add Hotspots"}
+              </button>
             ) : null}
           </div>
 
-          {!selectedImageId ? (
-            <div className="py-8 text-center text-[11px] text-slate-400">Select an image first</div>
-          ) : loadingRows ? (
-            <div className="py-8 text-center text-[11px] text-slate-400">Loading hotspots...</div>
-          ) : rows.length === 0 ? (
+          {!currentImage ? (
             <div className="py-8 text-center text-[11px] text-slate-400">
-              Click Add row, then drag a rectangle on the preview to create a hotspot
+              Select or upload an image
             </div>
           ) : (
-            <div className="min-h-0 flex-1 overflow-auto">
-              <table className="w-full table-fixed text-[11px]">
-                <colgroup>
-                  <col className="w-[76px]" />
-                  <col className="w-[112px]" />
-                  <col />
-                  <col className="w-[112px]" />
-                  <col />
-                  <col className="w-[132px]" />
-                  <col className="w-[64px]" />
-                </colgroup>
-                <thead className="sticky top-0 z-10 bg-slate-100 font-semibold text-slate-600">
-                  <tr>
-                    <th className="px-1.5 py-1.5 text-left">Hotspot ID</th>
-                    <th className="px-1.5 py-1.5 text-left">Product Option</th>
-                    <th className="px-1.5 py-1.5 text-left">Product Text</th>
-                    <th className="px-1.5 py-1.5 text-left">Brand Option</th>
-                    <th className="px-1.5 py-1.5 text-left">Brand Text</th>
-                    <th className="px-1.5 py-1.5 text-left">Priority</th>
-                    <th className="px-1.5 py-1.5 text-center">Delete</th>
-                  </tr>
-                </thead>
-                <tbody>
+            <div className="flex min-h-0 flex-1 flex-col">
+              {loadingRows ? (
+                <div className="px-2 py-1 text-center text-[10px] text-slate-400">
+                  Loading hotspots...
+                </div>
+              ) : null}
+              <div className="min-h-0 flex-1 overflow-auto p-2">
+                <div
+                  ref={imgWrapRef}
+                  className={`relative mx-auto w-fit max-w-full select-none bg-slate-100 ${
+                    drawMode ? "cursor-crosshair" : "cursor-default"
+                  }`}
+                  style={{
+                    aspectRatio: `${currentImage.width || 16}/${currentImage.height || 9}`,
+                    width: "100%",
+                  }}
+                  onMouseDown={onPreviewMouseDown}
+                  onMouseMove={onPreviewMouseMove}
+                  onMouseUp={() => void onPreviewMouseUp()}
+                  onMouseLeave={() => void onPreviewMouseUp()}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={currentImage.imagePath}
+                    alt={currentImage.name}
+                    draggable={false}
+                    className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+                    onLoad={(e) => {
+                      const img = e.currentTarget;
+                      if (currentImage.width === 0 || currentImage.height === 0) {
+                        const w = img.naturalWidth;
+                        const h = img.naturalHeight;
+                        if (w > 0 && h > 0) {
+                          setImages((prev) =>
+                            prev.map((i) =>
+                              i.imageId === currentImage.imageId ? { ...i, width: w, height: h } : i,
+                            ),
+                          );
+                          void updateImageDimensions(currentImage.imageId, w, h);
+                        }
+                      }
+                    }}
+                  />
                   {rows.map((r) => {
-                    const cached = optionCache[r.hotspotId]?.data ?? emptyOptions;
-                    const loadingOpts = loadingOptionsFor === r.hotspotId;
-                    const saving = savingRow === r.hotspotId;
+                    const selected = r.hotspotId === selectedHotspotId;
                     return (
-                      <tr
+                      <div
                         key={r.hotspotId}
-                        className={`border-t border-slate-100 align-top ${saving ? "opacity-60" : ""}`}
+                        className={`absolute border-2 ${
+                          selected
+                            ? "border-emerald-600 bg-emerald-500/15"
+                            : "border-emerald-500 bg-emerald-500/10"
+                        } ${r.hotspotId === savingHotspotId ? "opacity-60" : ""} ${
+                          drawMode ? "pointer-events-none" : "cursor-move"
+                        }`}
+                        style={{
+                          left: `${r.x}%`,
+                          top: `${r.y}%`,
+                          width: `${r.w}%`,
+                          height: `${r.h}%`,
+                        }}
+                        onMouseDown={(e) => startDrag(e, r, "move", "")}
                       >
-                        <td className="px-1.5 py-1 font-semibold text-slate-700">{r.hid}</td>
-                        <td className="px-1.5 py-1">
-                          <MultiSelect
-                            options={cached.products.map((p) => ({ id: p, label: p }))}
-                            selected={r.productNames}
-                            loading={loadingOpts}
-                            disabled={r.priority === "BRAND_FIRST"}
-                            onOpen={() => void ensureOptions(r)}
-                            onChange={(next) => changeSelection(r, "productNames", next)}
-                          />
-                        </td>
-                        <td className="px-1.5 py-1">
-                          <TextBox values={r.productNames} empty="—" />
-                        </td>
-                        <td className="px-1.5 py-1">
-                          <MultiSelect
-                            options={cached.brands.map((b) => ({ id: b.brandId, label: b.brandName }))}
-                            selected={r.brandIds}
-                            loading={loadingOpts}
-                            disabled={r.priority === "PRODUCT_FIRST"}
-                            onOpen={() => void ensureOptions(r)}
-                            onChange={(next) => changeSelection(r, "brandIds", next)}
-                          />
-                        </td>
-                        <td className="px-1.5 py-1">
-                          <TextBox
-                            values={
-                              r.priority === "PRODUCT_FIRST"
-                                ? cached.brands.map((b) => b.brandName)
-                                : r.brandIds.map((id) => nameMaps.brands.get(id) ?? id)
-                            }
-                            empty="—"
-                          />
-                        </td>
-                        <td className="px-1.5 py-1">
-                          <select
-                            value={r.priority}
-                            onChange={(e) =>
-                              changePriority(r, e.target.value as HotspotPriorityValue)
-                            }
-                            className="w-full rounded border border-slate-200 px-1 py-0.5 text-[10px]"
-                          >
-                            <option value="BRAND_FIRST">Brand</option>
-                            <option value="PRODUCT_FIRST">Product</option>
-                          </select>
-                        </td>
-                        <td className="px-1.5 py-1 text-center">
-                          <button
-                            type="button"
-                            onClick={() => void onDeleteRow(r)}
-                            className="text-slate-400 hover:text-rose-500"
-                            aria-label={`Delete hotspot ${r.hid}`}
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        </td>
-                      </tr>
+                        <span className="pointer-events-none absolute -left-1 -top-3 rounded bg-slate-800 px-1 text-[9px] text-white">
+                          {r.hid}
+                        </span>
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void onDeleteRow(r);
+                          }}
+                          className="absolute -right-2.5 -top-3 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-white hover:bg-rose-600"
+                          aria-label={`Delete hotspot ${r.hid}`}
+                          title="Delete hotspot"
+                        >
+                          <X className="h-2.5 w-2.5" />
+                        </button>
+                        {selected
+                          ? HANDLES.map((hd) => (
+                              <div
+                                key={hd.id}
+                                className={`absolute h-2.5 w-2.5 rounded-sm border border-emerald-600 bg-white ${hd.cls}`}
+                                onMouseDown={(e) => startDrag(e, r, "resize", hd.id)}
+                              />
+                            ))
+                          : null}
+                      </div>
                     );
                   })}
-                </tbody>
-              </table>
+                  {dragRect && dragRect.w >= 0.5 && dragRect.h >= 0.5 ? (
+                    <div
+                      className="pointer-events-none absolute border-2 border-dashed border-violet-600 bg-violet-500/10"
+                      style={{
+                        left: `${dragRect.x}%`,
+                        top: `${dragRect.y}%`,
+                        width: `${dragRect.w}%`,
+                        height: `${dragRect.h}%`,
+                      }}
+                    />
+                  ) : null}
+                </div>
+              </div>
             </div>
           )}
         </div>
       </div>
+
+      {/* ---------- 热点级联菜单：Product 3 列，Brand 2 列 ---------- */}
+      {selectedRow && menuPos
+        ? (() => {
+            const keyBase = `${selectedRow.hotspotId}|${selectedRow.priority}`;
+            return (
+              <HotspotCascadeMenu
+                row={selectedRow}
+                pos={menuPos}
+                primary={optionsCache[`${keyBase}|`] ?? null}
+                related={focus ? (optionsCache[`${keyBase}|${focus}`] ?? null) : null}
+                focus={focus}
+                loadingPrimary={loadingKey === `${keyBase}|`}
+                loadingRelated={focus ? loadingKey === `${keyBase}|${focus}` : false}
+                onSwitchDimension={(p) => void switchDimension(p)}
+                onTogglePrimary={(id) => void togglePrimary(id)}
+                onToggleSecondary={(id) => void toggleSecondary(id)}
+                onClose={() => {
+                  setSelectedHotspotId(null);
+                  setMenuPos(null);
+                }}
+              />
+            );
+          })()
+        : null}
 
       {/* ---------- 水印遮挡对话框 ---------- */}
       {pendingFile && pendingUrl ? (
@@ -905,44 +1190,102 @@ export default function HotspotEditor({ initialImages, initialOptions }: Props) 
 }
 
 // =================================================================
-// 子组件
+// 热点级联菜单：Product 为维度 / 产品 / 关联品牌，Brand 为维度 / 品牌
 // =================================================================
 
-interface Option {
+interface MenuItem {
   id: string;
   label: string;
 }
 
-function MultiSelect({
-  options,
-  selected,
+/** 选中样式：淡绿背景 + 绿色文字；各级只标记本级的选中项 */
+const ITEM_SELECTED = "bg-emerald-50 text-emerald-700 font-semibold";
+const ITEM_NORMAL = "text-slate-700 hover:bg-slate-50";
+/** 可上下滚动但不显示滚动条 */
+const SCROLL_NO_BAR =
+  "min-h-0 flex-1 overflow-y-auto py-0.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden";
+
+function MenuColumn({
+  items,
+  selectedIds,
   loading,
-  disabled = false,
-  onOpen,
-  onChange,
+  emptyText,
+  onSelect,
 }: {
-  options: Option[];
-  selected: string[];
-  loading: boolean;
-  disabled?: boolean;
-  onOpen: () => void;
-  onChange: (next: string[]) => void;
+  items: MenuItem[];
+  /** 本级已选项集合 */
+  selectedIds: Set<string>;
+  loading?: boolean;
+  emptyText?: string;
+  onSelect: (id: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="flex min-w-[96px] max-w-[150px] shrink-0 flex-col border-r border-slate-100 last:border-r-0">
+      <div
+        className={SCROLL_NO_BAR}
+        style={items.length > 15 ? { maxHeight: MENU_LIST_MAX_HEIGHT } : undefined}
+      >
+        {loading ? (
+          <div className="px-2 py-2 text-[10px] text-slate-400">Loading...</div>
+        ) : items.length === 0 ? (
+          <div className="px-2 py-2 text-[10px] text-slate-400">{emptyText ?? "No options"}</div>
+        ) : (
+          items.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              onClick={() => onSelect(o.id)}
+              className={`flex h-7 w-full shrink-0 items-center px-2 text-left text-[10px] ${
+                selectedIds.has(o.id) ? ITEM_SELECTED : ITEM_NORMAL
+              }`}
+              title={o.label}
+            >
+              <span className="truncate">{o.label}</span>
+            </button>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+function HotspotCascadeMenu({
+  row,
+  pos,
+  primary,
+  related,
+  focus,
+  loadingPrimary,
+  loadingRelated,
+  onSwitchDimension,
+  onTogglePrimary,
+  onToggleSecondary,
+  onClose,
+}: {
+  row: EditorRow;
+  pos: { left: number; top: number };
+  /** 主维度全量选项 */
+  primary: CascadeOptions | null;
+  /** 当前聚焦项的关联项 */
+  related: CascadeOptions | null;
+  /** 当前聚焦的二级项 */
+  focus: string | null;
+  loadingPrimary: boolean;
+  loadingRelated: boolean;
+  onSwitchDimension: (priority: HotspotPriorityValue) => void;
+  onTogglePrimary: (id: string) => void;
+  onToggleSecondary: (id: string) => void;
+  onClose: () => void;
+}) {
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (btnRef.current?.contains(t) || panelRef.current?.contains(t)) return;
-      setOpen(false);
+      if (panelRef.current?.contains(e.target as Node)) return;
+      onClose();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") onClose();
     };
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
@@ -950,166 +1293,69 @@ function MultiSelect({
       document.removeEventListener("mousedown", onDoc);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [onClose]);
 
-  const toggle = () => {
-    if (disabled) return;
-    if (!open) {
-      const box = btnRef.current?.getBoundingClientRect();
-      if (box) {
-        const width = 232;
-        const height = 286;
-        setPos({
-          left: Math.max(8, Math.min(box.left, window.innerWidth - width - 8)),
-          top: Math.max(8, Math.min(box.bottom + 2, window.innerHeight - height - 8)),
-        });
-      }
-      setQuery("");
-      onOpen();
-    }
-    setOpen((v) => !v);
-  };
+  const isBrand = row.priority === "BRAND_FIRST";
 
-  const filtered = query.trim()
-    ? options.filter((o) => o.label.toLowerCase().includes(query.trim().toLowerCase()))
-    : options;
+  const primaryItems: MenuItem[] = isBrand
+    ? (primary?.brands ?? []).map((b) => ({ id: b.brandId, label: b.brandName }))
+    : (primary?.products ?? []).map((p) => ({ id: p, label: p }));
 
-  return (
-    <>
-      <button
-        ref={btnRef}
-        type="button"
-        onClick={toggle}
-        disabled={disabled}
-        title={disabled ? "Not used by the current Priority" : undefined}
-        className="flex w-full items-center justify-between gap-1 rounded border border-slate-200 px-1.5 py-0.5 text-[10px] text-slate-600 hover:border-emerald-400 disabled:cursor-not-allowed disabled:border-slate-100 disabled:bg-slate-50 disabled:text-slate-300 disabled:hover:border-slate-100"
-      >
-        <span className="truncate">
-          {selected.length ? `${selected.length} selected` : "Select"}
-        </span>
-        <ChevronDown className="h-3 w-3 shrink-0 opacity-60" />
-      </button>
+  const relatedItems: MenuItem[] = isBrand || !focus
+    ? []
+    : (related?.brands ?? []).map((b) => ({ id: b.brandId, label: b.brandName }));
 
-      {open && pos ? (
-        <div
-          ref={panelRef}
-          className="fixed z-[2500] w-[232px] rounded border border-slate-200 bg-white shadow-xl"
-          style={{ left: pos.left, top: pos.top }}
-        >
-          <div className="flex items-center gap-1 border-b border-slate-100 px-1.5 py-1">
-            <Search className="h-3 w-3 shrink-0 text-slate-400" />
-            <input
-              autoFocus
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search..."
-              className="w-full text-[10px] outline-none"
-            />
-          </div>
-          <div className="max-h-52 overflow-y-auto py-0.5">
-            {loading ? (
-              <div className="px-2 py-2 text-[10px] text-slate-400">Loading...</div>
-            ) : filtered.length === 0 ? (
-              <div className="px-2 py-2 text-[10px] text-slate-400">No options</div>
-            ) : (
-              filtered.map((o) => {
-                const checked = selected.includes(o.id);
-                return (
-                  <label
-                    key={o.id}
-                    className="flex cursor-pointer items-center gap-1.5 px-2 py-0.5 text-[10px] text-slate-700 hover:bg-slate-50"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() =>
-                        onChange(
-                          checked ? selected.filter((s) => s !== o.id) : [...selected, o.id],
-                        )
-                      }
-                      className="h-3 w-3 shrink-0"
-                    />
-                    <span className="truncate">{o.label}</span>
-                  </label>
-                );
-              })
-            )}
-          </div>
-          <div className="flex items-center justify-between border-t border-slate-100 px-2 py-1">
-            <button
-              type="button"
-              onClick={() => onChange([])}
-              className="text-[10px] text-slate-400 hover:text-rose-500"
-            >
-              Clear
-            </button>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="text-[10px] font-semibold text-emerald-700 hover:text-emerald-900"
-            >
-              Done
-            </button>
-          </div>
-        </div>
-      ) : null}
-    </>
-  );
-}
+  const selectedPrimary = isBrand ? row.brandIds : row.productNames;
+  const relatedSelected = new Set(!isBrand && focus ? (row.bindings[focus] ?? []) : []);
 
-function TextBox({ values, empty }: { values: string[]; empty: string }) {
   return (
     <div
-      className="min-h-[22px] whitespace-normal break-words rounded border border-slate-100 bg-slate-50 px-1.5 py-0.5 text-[10px] leading-4 text-slate-700"
-      title={values.join(", ")}
+      ref={panelRef}
+      className="fixed z-[2500] flex w-max max-w-[calc(100vw-16px)] rounded border border-slate-200 bg-white shadow-xl"
+      style={{ left: pos.left, top: pos.top, maxHeight: MENU_LIST_MAX_HEIGHT }}
     >
-      {values.length ? values.join(", ") : empty}
+      {/* 维度二选一 */}
+      <div className="flex min-w-[64px] shrink-0 flex-col border-r border-slate-100">
+        <div className="flex flex-col py-0.5">
+          {(
+            [
+              { value: "BRAND_FIRST" as const, label: "Brand" },
+              { value: "PRODUCT_FIRST" as const, label: "Product" },
+            ]
+          ).map((d) => (
+            <button
+              key={d.value}
+              type="button"
+              onClick={() => onSwitchDimension(d.value)}
+              title="Switching dimension clears all selections"
+              className={`flex w-full items-center px-2 py-1.5 text-left text-[11px] ${
+                row.priority === d.value ? ITEM_SELECTED : ITEM_NORMAL
+              }`}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 二级：全量产品或品牌，多选；Product 点击项同时成为三级配置对象 */}
+      <MenuColumn
+        items={primaryItems}
+        selectedIds={new Set(selectedPrimary)}
+        loading={loadingPrimary}
+        onSelect={onTogglePrimary}
+      />
+
+      {/* Product 三级：当前产品关联的品牌，多选；Brand 不渲染第三列 */}
+      {!isBrand ? (
+        <MenuColumn
+          items={relatedItems}
+          selectedIds={relatedSelected}
+          loading={loadingRelated}
+          emptyText={focus ? "No related brands" : "Pick a product"}
+          onSelect={onToggleSecondary}
+        />
+      ) : null}
     </div>
   );
 }
-
-// =================================================================
-// Helpers
-// =================================================================
-
-function clamp(n: number, lo: number, hi: number): number {
-  return Math.max(lo, Math.min(hi, n));
-}
-
-function dragStartGuard(s: { x: number; y: number } | null): s is { x: number; y: number } {
-  return s !== null;
-}
-
-function signatureOf(row: EditorRow): string {
-  return [
-    [...row.productNames].sort().join("|"),
-    [...row.brandIds].sort().join("|"),
-    [...row.seriesIds].sort().join("|"),
-  ].join(";;");
-}
-
-function toEditorRow(h: HotspotRow): EditorRow {
-  return {
-    hotspotId: h.hotspotId,
-    hid: h.hid,
-    x: h.x,
-    y: h.y,
-    w: h.w,
-    h: h.h,
-    priority: h.priority,
-    // Priority 只允许一个维度生效，保证与前台菜单一致
-    productNames: h.priority === "BRAND_FIRST" ? [] : h.productNames,
-    brandIds: h.priority === "PRODUCT_FIRST" ? [] : h.brandIds,
-    seriesIds: h.seriesIds,
-  };
-}
-
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const el = new window.Image();
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error("Image load failed"));
-    el.src = src;
-  });
-}
-

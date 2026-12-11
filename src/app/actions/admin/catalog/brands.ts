@@ -3,14 +3,7 @@
 // Brand CRUD server actions.
 
 import { prisma } from "@/lib/prisma";
-import { slugify, ensureUniqueSlug } from "./shared";
-import { revalidatePath, updateTag } from "next/cache";
-
-// 品牌变更后让前台导航/品牌页立即读取新数据
-function refreshCatalogCache() {
-  updateTag("catalog");
-  revalidatePath("/", "layout");
-}
+import { slugify, ensureUniqueSlug, refreshCatalogCache } from "./shared";
 
 // ── 创建 Brand ──
 export async function createBrand(formData: FormData): Promise<{ success: boolean; message: string; brandId?: string }> {
@@ -152,6 +145,7 @@ export async function deleteBrand(formData: FormData): Promise<{ success: boolea
       // 6. 品牌本身
       await tx.brand.delete({ where: { brandId } });
     });
+    refreshCatalogCache();
     return { success: true, message: "Brand deleted." };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown error";

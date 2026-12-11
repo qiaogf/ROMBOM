@@ -6,7 +6,7 @@
  *   页面布局祖先的 overflow/transform/z-index stacking context
  *   导致弹窗被截断或无法显示的问题
  * · 遮罩点击 / Esc / 右上角 X 关闭
- * · Arial 字体，McMaster 风格白色面板
+ * · 字体继承全局 Inter（--font-sans），McMaster 风格白色面板
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -49,7 +49,7 @@ export function ModalShell({ title, onClose, children, width = "320px" }: ModalS
     >
       <div
           className="mt-10 sm:mt-14 w-[min(320px,100%)] bg-white rounded shadow-2xl"
-          style={{ fontFamily: "Arial, Helvetica, sans-serif", maxWidth: width }}
+          style={{ maxWidth: width }}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between px-4 pt-3 pb-1">

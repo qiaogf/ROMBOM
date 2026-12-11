@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getAdminSession } from "@/lib/auth-admin";
+import { getAdminSession, isSuperAdminEmail } from "@/lib/auth-admin";
 import {
   toDecimal,
   normalizeLeadtime,
@@ -21,6 +21,7 @@ import {
 } from "@/lib/import-price-upload";
 import { slugify } from "@/lib/db/types";
 import { confirmImportBatch } from "@/app/actions/admin/import-batch/lifecycle/confirm";
+import { replaceBrandProducts, replaceSameNamePriceBatches } from "@/app/actions/admin/import-batch/lifecycle/delete";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +34,7 @@ function toInt(value: string | undefined, fallback = 1): number {
 type RowError = { row: number; message: string };
 
 export async function POST(request: Request) {
-  // 1. Admin auth
+  // 1. Admin auth（细粒度权限在解析 batchType 后判定）
   const session = await getAdminSession();
   if (!session) {
     return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 });
@@ -71,6 +72,11 @@ export async function POST(request: Request) {
   // 2.2 批次类型：product_info（产品属性 17 列）| price（价格 9 列）
   const batchTypeRaw = (formData.get("batchType") ?? "product_info").toString().trim().toLowerCase();
   const batchType: "product_info" | "price" = batchTypeRaw === "price" ? "price" : "product_info";
+
+  // 产品表上传属于 Product 页，仅 Super Admin 可用；普通 Admin 仅能在 Price 页上传价格文件。
+  if (batchType === "product_info" && !isSuperAdminEmail(session.email)) {
+    return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 });
+  }
 
   // 系列解析映射：CSV 若带 Series 列则逐行解析（名称/slug，大小写不敏感），否则回退到表单所选系列
   // Category 解析映射：Category 列必填且仅允许系统已有启用品类（名称/slug，大小写+空格不敏感）
@@ -396,17 +402,27 @@ export async function POST(request: Request) {
     data: { recordCount: successCount, errorCount: failureCount },
   });
 
-  // 同一管理员上传同名文件（同批次类型）仅保留最新批次：删除更早批次。
-  // 暂存行随批次级联删除；已上线 ModelPrice/Product 外键为 ON DELETE SET NULL，线上数据不丢，
-  // 待新批次确认后按 slug 重新关联。
-  await prisma.importBatch.deleteMany({
+  // 价格文件：同一管理员上传同名文件（同批次类型）仅保留最新批次（保留原有暂存期去重）。
+  // 产品文件：改为「上传即替换」——上线成功后按新文件覆盖的品牌回收旧文件的产品，
+  // 不再依赖文件名匹配，避免不同文件名的旧表（如 EOL GOODS.xlsx）残留成并集。
+  const previousBatches = await prisma.importBatch.findMany({
     where: {
       fileName,
       batchType,
       adminId: session.adminId,
       importBatchId: { not: batch.importBatchId },
     },
+    select: { importBatchId: true },
   });
+  // 价格文件仍保留原有暂存期去重行为；其线上行会在后续 Confirm 时按业务键接管。
+  if (batchType === "price" && previousBatches.length > 0) {
+    // 清理旧批次中「新文件已不含」的型号价格行与孤儿系列，避免旧价格永久残留；
+    // 新文件仍含的型号保留到 Confirm 时按 quoteKey 覆盖（不出现无价窗口）。
+    await replaceSameNamePriceBatches(
+      batch.importBatchId,
+      previousBatches.map((b) => b.importBatchId),
+    );
+  }
 
   // 产品文件（product_info）无人工确认入口：暂存完成后直接复用确认逻辑上线。
   // 价格批次（price）保留人工 Confirm，不在此处自动发布。
@@ -421,6 +437,33 @@ export async function POST(request: Request) {
       message = publishRes.success
         ? "File uploaded and published live."
         : `File staged, but auto-publish failed: ${publishRes.message}`;
+
+      if (publishRes.success) {
+        // 同品牌整表替换同时覆盖同名/不同名的旧产品文件，无需再按文件名深删。
+        // 这样旧型号中被历史订单引用的行只会下架保留，不会因同名深删而丢失关联。
+        const replaceRes = await replaceBrandProducts(batch.importBatchId);
+        if (replaceRes.success) {
+          // 兜底清理历史空批次（已上线但已无任何型号/产品行）
+          await prisma.importBatch.deleteMany({
+            where: {
+              batchType: "product_info",
+              approvalStatus: "approved",
+              importBatchId: { not: batch.importBatchId },
+              modelPrices: { none: {} },
+              products: { none: {} },
+            },
+          });
+          const extra = replaceRes.deletedBatches > 0
+            ? `, removed ${replaceRes.deletedBatches} old file(s)`
+            : "";
+          const hiddenNote = replaceRes.hidden > 0
+            ? `, kept ${replaceRes.hidden} ordered model(s) offline`
+            : "";
+          message = `File uploaded and published live. Replaced ${replaceRes.removed} old product row(s)${extra}${hiddenNote}.`;
+        } else {
+          message = `File published, but previous product cleanup failed: ${replaceRes.message}`;
+        }
+      }
     } else {
       message = "No valid rows to publish.";
     }

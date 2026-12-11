@@ -1,10 +1,10 @@
-import { getCascadeOptions, listImages } from "@/app/actions/admin/hotspots";
+import { listImages } from "@/app/actions/admin/hotspots";
 import HotspotEditor from "./_components/HotspotEditor";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminHotspotPage() {
-  const [images, options] = await Promise.all([listImages(), getCascadeOptions()]);
+  const images = await listImages();
 
-  return <HotspotEditor initialImages={images} initialOptions={options} />;
+  return <HotspotEditor initialImages={images} />;
 }

@@ -10,4 +10,6 @@ export async function revalidatePublicQuotePages(): Promise<void> {
   // 失效前台浏览数据缓存（category/brand/catalog 分组查询，tags: catalog）
   // { expire: 0 } 立即过期（Next 16 双参签名），确保 Confirm 后公开页立刻可见新价格
   revalidateTag("catalog", { expire: 0 });
+  // 首页热点菜单也由产品文件的 Product/Brand/Series 归属构建，需同步失效。
+  revalidateTag("hero-hotspots", { expire: 0 });
 }

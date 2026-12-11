@@ -50,7 +50,7 @@ export async function supplierLoginAction(formData: FormData): Promise<SupplierL
     return {
       success: false,
       message: pending
-        ? "Your account is pending approval by the super admin. You can log in once it is confirmed."
+        ? "Your account is pending super-admin approval. Login available once approved."
         : "Account is not active. Please contact support.",
     };
   }
@@ -144,7 +144,7 @@ export async function supplierRegister(formData: FormData): Promise<SupplierRegi
 
     return {
       success: true,
-      message: "Registration successful. Your account is pending approval by the super admin — you can log in once it is confirmed.",
+      message: "Your account is pending super-admin approval. Login available once approved.",
       supplierId: supplier.supplierId,
     };
   } catch (err) {

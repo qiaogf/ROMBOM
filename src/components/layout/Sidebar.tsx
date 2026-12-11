@@ -188,14 +188,14 @@ export function Sidebar({ categories, brands }: SidebarProps) {
       </button>
 
       <aside
-        className={`w-44 sm:w-[136px] md:w-[152px] bg-white shrink-0 transition-transform duration-200 ease-in-out h-full flex flex-col ${
+        className={`w-40 sm:w-[152px] bg-white shrink-0 transition-transform duration-200 ease-in-out h-full flex flex-col ${
           mobileOpen ? "max-sm:translate-x-0" : "max-sm:-translate-x-full"
         } max-sm:fixed max-sm:inset-y-0 max-sm:left-0 max-sm:z-40 sm:static sm:translate-x-0`}
       >
         <div className="h-0.5 bg-amber-400 shrink-0"></div>
 
         <div className="flex flex-col min-h-0 flex-1">
-          <div className="flex items-center justify-between px-1.5 py-0.5 bg-slate-50 border-b border-slate-200 shrink-0">
+          <div className="flex h-8 items-center justify-between px-1.5 bg-slate-50 border-b border-slate-200 shrink-0">
             <div className="flex items-center gap-1">
               <Grid3X3 className="w-3 h-3 text-green-800" />
               <span
@@ -221,7 +221,7 @@ export function Sidebar({ categories, brands }: SidebarProps) {
         <div className="h-0.5 bg-amber-400 shrink-0"></div>
 
         <div className="flex flex-col min-h-0 flex-1">
-          <div className="flex items-center gap-1 px-1.5 py-0.5 bg-slate-50 border-b border-slate-200 shrink-0">
+          <div className="flex h-8 items-center gap-1 px-1.5 bg-slate-50 border-b border-slate-200 shrink-0">
             <Tag className="w-3 h-3 text-green-800" />
             <span
               className="font-medium text-green-800 uppercase tracking-wider"

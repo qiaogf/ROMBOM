@@ -49,7 +49,10 @@ export function AdminNav({
   isSuperAdmin = false,
 }: { onNavigate?: () => void; isSuperAdmin?: boolean } = {}) {
   const pathname = usePathname();
-  const items = isSuperAdmin ? NAV_ITEMS : NAV_ITEMS.filter((item) => !item.superOnly);
+  // 普通 Admin 只保留 Price 页；Super Admin 拥有全部后台导航。
+  const items = isSuperAdmin
+    ? NAV_ITEMS
+    : NAV_ITEMS.filter((item) => item.href === "/admin/model-price");
 
   return (
     <nav className="flex-1 overflow-y-auto py-1">
