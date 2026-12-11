@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // output: "standalone",  // Next 16 standalone 生成命令不可用，临时禁用；生产用 next start 直接跑 .next/
+  // Docker 部署依赖：Dockerfile 从 .next/standalone 拷贝运行产物并执行 server.js，
+  // 因此此项必须保留 standalone，否则服务器镜像构建会失败（COPY .next/standalone 不存在）
+  output: "standalone",
   reactStrictMode: true,
   typescript: {
     // Vercel 构建机上 Next 内置 TS 检查进程静默崩溃（"Running TypeScript ..." 后无输出 exit 1）；
