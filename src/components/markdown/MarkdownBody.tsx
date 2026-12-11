@@ -33,6 +33,15 @@ export function MarkdownBody({
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeSanitize, rehypeSlug]}
         components={{
+          // 页面级标题：与左侧导航 CATEGORY / BRAND 标签同一视觉（13px → 此处 14px）
+          h1: ({ children, id }) => (
+            <h1
+              id={id}
+              className="mb-3 text-[14px] font-medium uppercase tracking-wider text-green-800 first:mt-0"
+            >
+              {children}
+            </h1>
+          ),
           h2: ({ children, id }) => (
             <h2
               id={id}
