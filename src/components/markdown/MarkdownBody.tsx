@@ -33,12 +33,12 @@ export function MarkdownBody({
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeSanitize, rehypeSlug]}
         components={{
-          // 页面级标题：完全参考左侧导航 CATEGORY / BRAND 标签
-          // 字重 medium、全大写、字间距 0.05em、颜色 green-800 均与之一致，仅字号大一档（13px → 14px）
+          // 页面级标题：与左侧导航 CATEGORY / BRAND 标签同一视觉（13px → 此处 14px）
+          // 字间距比 CATEGORY（tracking-wider 0.05em）更疏一档 → tracking-widest 0.1em
           h1: ({ children, id }) => (
             <h1
               id={id}
-              className="mb-3 text-[14px] font-medium uppercase tracking-wider text-green-800 first:mt-0"
+              className="mb-3 text-[14px] font-medium uppercase tracking-widest text-green-800 first:mt-0"
             >
               {children}
             </h1>
