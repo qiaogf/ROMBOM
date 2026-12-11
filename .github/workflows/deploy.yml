@@ -20,7 +20,8 @@ jobs:
         with:
           fetch-depth: 2
 
-      # 仅改动 .github/ 的提交（如新增运维工作流）不触发重建
+      # 任何 push 都触发部署：deploy.yml 自身的修复（如上传前清空旧源码）
+      # 也需要通过一次 push 验证生效，因此不再跳过 .github-only 变更。
       - name: Detect deployable changes
         id: changes
         run: |
@@ -31,12 +32,7 @@ jobs:
             CHANGED=""
           fi
           echo "changed files:"; echo "$CHANGED"
-          if [ -n "$CHANGED" ] && [ -z "$(echo "$CHANGED" | grep -v '^\.github/')" ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::本次仅 .github/ 变更，跳过部署"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
 
       # ---------- 认证方式：优先密码，其次密钥 ----------
       - name: Prepare SSH auth
@@ -102,6 +98,14 @@ jobs:
           run_remote "echo CONNECTED \$(hostname); docker --version; docker compose version; df -h / | tail -1; free -m | head -2" 2>&1 | tee -a "$LOG" || fail
 
           echo "===== 1) 上传源码（不动 .env / certs / order-files / .git / node_modules / .next）====="
+          # 关键：tar xzf 不会删除目标目录里已不存在于包中的旧文件。
+          # 源码级重构（如把 delete.ts 拆成 delete/ 目录）会在服务器上同时残留新旧两份，
+          # 模块解析会优先命中旧 delete.ts 而非 delete/index.ts，导致
+          # "Export xxx doesn't exist in target module"。因此解压前先清空白名单以外的源码目录。
+          run_remote "[ -n '$APP_DIR' ] && [ -d '$APP_DIR' ] && cd '$APP_DIR' && find . -maxdepth 1 -mindepth 1 \
+            ! -name '.env*' ! -name 'certs' ! -name 'order-files' ! -name '.git' \
+            ! -name 'node_modules' ! -name '.next' ! -name 'backups' ! -name 'exports' \
+            -exec rm -rf {} +" 2>&1 | tee -a "$LOG" || fail
           tar --exclude='./node_modules' \
               --exclude='./.next' \
               --exclude='./.git' \
@@ -111,6 +115,8 @@ jobs:
               --exclude='./.env.*' \
               --exclude='./.trae' \
               --exclude='./.vscode' \
+              --exclude='./backups' \
+              --exclude='./exports' \
               --exclude='*~root*' \
               --exclude='*.log' \
               -czf - . | run_remote "mkdir -p '$APP_DIR' && tar xzf - -C '$APP_DIR'" 2>&1 | tee -a "$LOG" || fail
