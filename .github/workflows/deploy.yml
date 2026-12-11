@@ -143,16 +143,30 @@ jobs:
           echo "===== 4) 切换容器 ====="
           run_remote "cd '$APP_DIR' && docker compose --env-file .env.production up -d --remove-orphans && sleep 5 && docker compose ps" 2>&1 | tee -a "$LOG" || fail
 
+          # Caddyfile 是 bind mount，compose 认为容器无需重建 → 配置不会自动生效。
+          # 显式 reload，确保 80→443 跳转、HSTS 等改动即时上线。
+          echo "===== 5) 重载 Caddy 配置 ====="
+          run_remote "cd '$APP_DIR' && docker compose --env-file .env.production exec -T caddy caddy reload --config /etc/caddy/Caddyfile" 2>&1 | tee -a "$LOG" || true
+
       - name: Verify HTTP 200
         if: steps.changes.outputs.skip != 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
+          # http 端口现在会 308 跳转到 https（正常），因此 200/301/308 都视为存活；
+          # 再额外确认 https 返回 200。
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://${DEPLOY_HOST}/" || echo 000)
             echo "attempt $i -> HTTP $code"
-            [ "$code" = "200" ] && exit 0
+            case "$code" in
+              200|301|308) ok=1; break ;;
+            esac
             sleep 10
           done
-          echo "::error title=Health check failed::站点 5 分钟内未返回 200，请查看上一步日志尾部"
-          exit 1
+          if [ "${ok:-0}" != "1" ]; then
+            echo "::error title=Health check failed::站点 5 分钟内未返回 200/301/308，请查看上一步日志尾部"
+            exit 1
+          fi
+          https_code=$(curl -s -k -o /dev/null -w '%{http_code}' --max-time 10 "https://${DEPLOY_HOST}/" || echo 000)
+          echo "https -> $https_code"
+          [ "$https_code" = "200" ] || { echo "::error title=HTTPS check failed::https 未返回 200"; exit 1; }
