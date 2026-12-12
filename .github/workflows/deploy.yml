@@ -141,20 +141,17 @@ jobs:
           fi
 
           echo "===== 4) 切换容器 ====="
-          run_remote "cd '$APP_DIR' && docker compose --env-file .env.production up -d --remove-orphans && sleep 5 && docker compose ps" 2>&1 | tee -a "$LOG" || fail
-
-          # Caddyfile 是 bind mount，compose 认为容器无需重建 → 配置不会自动生效。
-          # 显式 reload，确保 80→443 跳转、HSTS 等改动即时上线。
-          echo "===== 5) 重载 Caddy 配置 ====="
-          run_remote "cd '$APP_DIR' && docker compose --env-file .env.production exec -T caddy caddy reload --config /etc/caddy/Caddyfile" 2>&1 | tee -a "$LOG" || true
+          # Caddyfile 通过 bind mount 挂进容器。上传前会先清空再解压，文件 inode 变化，
+          # 运行中的 caddy 容器仍指向被删除的旧 inode（reload 只会读到旧配置），
+          # 因此必须 --force-recreate caddy，让它重新绑定新文件。
+          run_remote "cd '$APP_DIR' && docker compose --env-file .env.production up -d --remove-orphans --force-recreate caddy && sleep 3 && docker compose --env-file .env.production up -d --remove-orphans && sleep 5 && docker compose ps" 2>&1 | tee -a "$LOG" || fail
 
       - name: Verify HTTP 200
         if: steps.changes.outputs.skip != 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: |
-          # http 端口现在会 308 跳转到 https（正常），因此 200/301/308 都视为存活；
-          # 再额外确认 https 返回 200。
+          # http 端口正常会 308 跳转到 https；200/301/308 均视为存活。
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://${DEPLOY_HOST}/" || echo 000)
             echo "attempt $i -> HTTP $code"
@@ -167,6 +164,6 @@ jobs:
             echo "::error title=Health check failed::站点 5 分钟内未返回 200/301/308，请查看上一步日志尾部"
             exit 1
           fi
+          # DEPLOY_HOST 是源站地址，源站 443 仅供 Cloudflare 回源，直连可能 000，仅作参考
           https_code=$(curl -s -k -o /dev/null -w '%{http_code}' --max-time 10 "https://${DEPLOY_HOST}/" || echo 000)
-          echo "https -> $https_code"
-          [ "$https_code" = "200" ] || { echo "::error title=HTTPS check failed::https 未返回 200"; exit 1; }
+          echo "https(origin) -> $https_code（仅参考）"
