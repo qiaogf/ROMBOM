@@ -7,9 +7,10 @@ const SITE_URL = "https://mrobom.com";
 export const revalidate = 86400;
 
 export const metadata: Metadata = {
-  title: "About MROBOM",
+  // 标题已含品牌词，用 absolute 跳过根布局的 "%s | MROBOM-TECH" 模板，避免品牌重复
+  title: { absolute: "MROBOM | Global Industrial MRO & BOM Parts Partner" },
   description:
-    "MROBOM supplies production MRO and BOM materials to customers worldwide, with a broad portfolio of service solutions.",
+    "MROBOM supplies MRO spare parts, BOM kits and custom components with selection support, local warehousing and technical service.",
   alternates: { canonical: `${SITE_URL}/about` },
 };
 
@@ -20,7 +21,8 @@ export default async function AboutPage() {
     <div className="flex-1 min-h-0 overflow-y-auto main-scrollbar">
       <div className="h-0.5 bg-amber-400 shrink-0"></div>
       <div className="px-6 py-10 text-left">
-        <h1 className="mb-6 text-[22px] font-bold text-slate-900">About MROBOM</h1>
+        {/* 正文首行已由 Markdown 的绿色标签承担视觉标题，这里保留一个供搜索引擎识别的 H1（视觉隐藏） */}
+        <h1 className="sr-only">About MROBOM</h1>
         <MarkdownBody content={value} />
       </div>
     </div>

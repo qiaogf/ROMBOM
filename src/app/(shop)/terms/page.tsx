@@ -20,9 +20,8 @@ export default async function TermsPage() {
     <div className="flex-1 min-h-0 overflow-y-auto main-scrollbar">
       <div className="h-0.5 bg-amber-400 shrink-0"></div>
       <div className="px-6 py-10 text-left">
-        <h1 className="mb-6 text-[22px] font-bold text-slate-900">
-          Terms | Privacy | Shipping | Returns &amp; Refunds
-        </h1>
+        {/* 正文首行已由 Markdown 的绿色标签承担视觉标题，这里保留一个供搜索引擎识别的 H1（视觉隐藏） */}
+        <h1 className="sr-only">Terms | Privacy | Shipping | Returns &amp; Refunds</h1>
         <MarkdownBody content={value} />
       </div>
     </div>

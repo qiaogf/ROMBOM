@@ -4,12 +4,13 @@ import { MarkdownBody } from "@/components/markdown/MarkdownBody";
 import { getHeroHotspotSections } from "@/app/actions/hotspots/public";
 import { getPage } from "@/lib/content";
 
-const homeTitle = "Flexible Automation Production Line";
+const homeTitle = "MROBOM | Industrial MRO Supplier, BOM Sourcing & Spare Parts";
 const homeDescription =
-  "Flexible automation line: robots, CNC, conveyors, fluid power and sensors. Hover a station to browse brands and series, then jump to its category.";
+  "Global MRO spare parts, electronic components, sensors, drives, fluid, CNC and robotics parts, with fast quote and local warehousing.";
 
 export const metadata: Metadata = {
-  title: homeTitle,
+  // 标题已含品牌词，用 absolute 跳过根布局的 "%s | MROBOM-TECH" 模板，避免品牌重复
+  title: { absolute: homeTitle },
   description: homeDescription,
   alternates: { canonical: "/" },
   openGraph: {
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
     locale: "en_US",
     siteName: "MROBOM-TECH",
     url: "/",
-    title: `${homeTitle} | MROBOM-TECH`,
+    title: homeTitle,
     description: homeDescription,
     images: [
       {
@@ -31,7 +32,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: `${homeTitle} | MROBOM-TECH`,
+    title: homeTitle,
     description: homeDescription,
     images: [{ url: "/og-image.png", alt: "MROBOM-TECH flexible automation production line" }],
   },
