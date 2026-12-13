@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   // 标题已含品牌词，用 absolute 跳过根布局的 "%s | MROBOM-TECH" 模板，避免品牌重复
   title: { absolute: "Terms & Conditions | MROBOM" },
   description:
-    "Terms for MROBOM industrial parts supply, quotations, orders, trademarks and independent distributor policy.",
+    "Terms governing MROBOM industrial parts supply, quotations, orders, trademarks and independent distributor policy.",
   alternates: { canonical: `${SITE_URL}/terms` },
 };
 

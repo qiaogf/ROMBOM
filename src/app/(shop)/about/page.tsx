@@ -8,9 +8,9 @@ export const revalidate = 86400;
 
 export const metadata: Metadata = {
   // 标题已含品牌词，用 absolute 跳过根布局的 "%s | MROBOM-TECH" 模板，避免品牌重复
-  title: { absolute: "About MROBOM | MRO Parts, BOM Supply & Technical Support Partner" },
+  title: { absolute: "About MROBOM | MRO Parts Supply & Industrial Technical Support" },
   description:
-    "MROBOM supplies MRO parts, BOM materials and custom products with selection support, local warehousing and technical service for design, production and maintenance.",
+    "Your supplier of industrial MRO parts, BOM materials and custom components, with product selection, local stock and technical support.",
   alternates: { canonical: `${SITE_URL}/about` },
 };
 
