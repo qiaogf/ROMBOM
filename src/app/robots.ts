@@ -21,9 +21,10 @@ export default function robots(): MetadataRoute.Robots {
           "/account",
         ],
       },
-      // 阻止常见爬虫 UA（反爬辅助，非硬性防护）
+      // 阻止常见 AI 爬虫 UA（反爬辅助，非硬性防护）
+      // 注意：Google-Extended 不在此列——放开它只影响 Gemini 的引用/训练，不影响 Google 搜索排名与收录。
       {
-        userAgent: ["GPTBot", "CCBot", "ChatGPT-User", "Google-Extended", "anthropic-ai", "Claude-Web"],
+        userAgent: ["GPTBot", "CCBot", "ChatGPT-User", "anthropic-ai", "Claude-Web"],
         disallow: ["/"],
       },
     ],
