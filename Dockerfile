@@ -51,6 +51,10 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
 # Prisma 客户端输出在 prisma/generated（源码树之外），standalone 追踪不可靠，单独补齐
 COPY --from=builder --chown=nextjs:nodejs /app/prisma ./prisma
+# Next 图片优化缓存目录：standalone 产物不含 .next/cache，
+# 这里先建好并授权，docker-compose 才能把命名卷挂上来持久化已生成的 avif/webp，
+# 否则每次重建容器缓存全丢，首访要现场压缩（1 vCPU 下单张可达数秒）
+RUN mkdir -p /app/.next/cache/images && chown -R nextjs:nodejs /app/.next
 
 USER nextjs
 EXPOSE 3000

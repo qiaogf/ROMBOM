@@ -146,6 +146,44 @@ jobs:
           # 因此必须 --force-recreate caddy，让它重新绑定新文件。
           run_remote "cd '$APP_DIR' && docker compose --env-file .env.production up -d --remove-orphans --force-recreate caddy && sleep 3 && docker compose --env-file .env.production up -d --remove-orphans && sleep 5 && docker compose ps" 2>&1 | tee -a "$LOG" || fail
 
+          echo "===== 5) 预热图片优化缓存 ====="
+          # /_next/image 首次请求要现场压缩（1 vCPU 下大图可达数秒），首访者会明显感到图片"迟到"。
+          # 这里在容器内直接按首图 srcset 的常见宽度预生成 avif，让真实访客命中缓存。
+          # 缓存目录已通过 next_img_cache 卷持久化，后续部署同类图片也无需重压。
+          run_remote "cd '$APP_DIR' && bash -s" <<'REMOTE' 2>&1 | tee -a "$LOG" || true
+          docker compose --env-file .env.production exec -T app node -e '
+          const widths = [640, 828, 1080, 1200, 1920, 2048];
+          const base = "http://127.0.0.1:3000";
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          (async () => {
+            let html = null;
+            for (let i = 0; i < 30 && html === null; i++) {
+              try {
+                const res = await fetch(base + "/", { headers: { "user-agent": "Mozilla/5.0 Chrome/131" } });
+                if (res.ok) html = await res.text();
+              } catch {}
+              if (!html) await sleep(3000);
+            }
+            if (!html) return console.log("warm: homepage not ready, skipped");
+            const srcs = new Set();
+            for (const m of html.matchAll(/\/_next\/image\?url=([^"&\s]+)/g)) srcs.add(m[1]);
+            let n = 0, bad = 0;
+            for (const s of srcs) {
+              for (const w of widths) {
+                const u = base + "/_next/image?url=" + s + "&w=" + w + "&q=75";
+                try {
+                  const r = await fetch(u, { headers: { accept: "image/avif,image/webp,*/*" } });
+                  await r.arrayBuffer();
+                  if (r.status !== 200) bad++;
+                  n++;
+                } catch { bad++; }
+              }
+            }
+            console.log("warm done: images=" + srcs.size + " requests=" + n + " failed=" + bad);
+          })();
+          '
+          REMOTE
+
       - name: Verify HTTP 200
         if: steps.changes.outputs.skip != 'true'
         env:
