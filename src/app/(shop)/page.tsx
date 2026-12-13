@@ -4,9 +4,9 @@ import { MarkdownBody } from "@/components/markdown/MarkdownBody";
 import { getHeroHotspotSections } from "@/app/actions/hotspots/public";
 import { getPage } from "@/lib/content";
 
-const homeTitle = "MROBOM | Industrial MRO Supplier, BOM Sourcing & Spare Parts";
+const homeTitle = "MROBOM | Industrial MRO Parts, BOM & Custom Components";
 const homeDescription =
-  "Global MRO spare parts, electronic components, sensors, drives, fluid, CNC and robotics parts, with fast quote and local warehousing.";
+  "Global MRO spare parts, BOM materials and custom components with fast quote and local warehousing for production and maintenance.";
 
 export const metadata: Metadata = {
   // 标题已含品牌词，用 absolute 跳过根布局的 "%s | MROBOM-TECH" 模板，避免品牌重复
