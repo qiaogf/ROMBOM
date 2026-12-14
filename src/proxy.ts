@@ -78,8 +78,10 @@ const BLOCKED_UA =
   /semrushbot|ahrefsbot|mj12bot|dotbot|petalbot|bytespider|gptbot|ccbot|claudebot|anthropic|scrapy|python-requests|python-urllib|httpclient|okhttp|curl\/|wget\/|httrack|headlesschrome|phantomjs|puppeteer|playwright/i;
 
 const WINDOW_MS = 60_000;
-const LIMIT_BROWSER = 120; // 正常访客：120 次/分钟（含 RSC 导航；预取请求不计数）
-const LIMIT_SEARCH = 120; // 搜索引擎：120 次/分钟（收录抓取）
+const LIMIT_BROWSER = 300; // 正常访客：300 次/分钟（含 RSC 导航；预取请求不计数）
+// 搜索引擎：600 次/分钟。Googlebot 要抓 sitemap 里 4000+ 个 URL，
+// 阈值过低会把它挡在 429 上，直接损害收录；采集工具主要靠上面的 UA 黑名单拦截。
+const LIMIT_SEARCH = 600;
 const LIMIT_NO_UA = 5; // 无 UA：5 次/分钟（非浏览器特征，严格限制）
 
 interface Entry {
@@ -112,7 +114,11 @@ function rateLimit(key: string, limit: number): { allowed: boolean; retryAfter: 
 }
 
 function clientIp(req: NextRequest): string {
+  // Cloudflare 回源时会写入 CF-Connecting-IP（真实访客 IP），优先使用。
+  // 直接取 x-forwarded-for 第一段在 CDN 链路下不可靠：上游代理可能追加/重排，
+  // 一旦取到边缘节点 IP，所有访客会共用同一个计数桶，正常浏览也会误触 429。
   return (
+    req.headers.get("cf-connecting-ip")?.trim() ||
     req.headers.get("x-forwarded-for")?.split(",")[0].trim() ||
     req.headers.get("x-real-ip")?.trim() ||
     "unknown"

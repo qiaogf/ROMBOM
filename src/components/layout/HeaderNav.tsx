@@ -39,17 +39,18 @@ export function HeaderNav() {
   }, [refreshUser]);
 
   const handleLoggedIn = useCallback(
-    (role?: AccountRole) => {
+    async (role?: AccountRole) => {
       setShowLogin(false);
-      void rehydrate();
-      void refreshUser();
-      // 统一登录：按角色进入各自入口
+      // 关键：必须 await 购物车合并 + 登录态刷新后再路由跳转。
+      // 之前用 void 直接跳转，Cart 页和新 HeaderNav 会先按初始空状态渲染
+      // （购物车空 + 按钮仍显示 Login），等异步回调跑完才 HYDRATE/setState，
+      // 造成 1 秒左右的闪烁。
+      await Promise.all([rehydrate(), refreshUser()]);
       if (role === "admin") {
         router.push("/admin/import-price");
       } else if (role === "supplier") {
         router.push("/supplier/import-price");
       } else {
-        // 客户登录后立即同步购物车徽标并按需求直接进入购物车页
         router.push("/cart");
       }
     },
