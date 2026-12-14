@@ -1,77 +1,55 @@
 "use client";
 
-import { useState, Suspense } from "react";
+/**
+ * 客户登录页 — 直接复用站内统一登录弹窗（AuthModal）
+ *
+ * 为什么不再单独维护一套表单：
+ *   旧实现是独立页面 + 独立 action（login），与页头弹窗（loginUnified）字段、
+ *   样式、登录后行为都不一致，且登录后不刷新全局登录态导致页头仍显示 Log in。
+ *   现在只保留 URL（proxy.ts 对 /customer/* 未登录会重定向到此），
+ *   页面内容与页头弹窗完全同源。
+ */
+import { Suspense, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { LogIn } from "lucide-react";
-import { login } from "@/app/actions/authActions";
+import { LoginModal } from "@/components/layout/LoginModal";
+import { useCart } from "@/components/cart/CartProvider";
+import type { AccountRole } from "@/components/layout/AuthModal";
 
 function CustomerLoginInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirect = searchParams.get("redirect") || "/cart";
+  const { rehydrate } = useCart();
 
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-
-  const onSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    setLoading(true);
-    const result = await login({ email, password });
-    setLoading(false);
-    if (result.success) {
-      router.push(redirect);
-    } else {
-      setError(result.message);
-    }
-  };
+  const handleLoggedIn = useCallback(
+    async (role?: AccountRole) => {
+      // 与页头弹窗一致：先合并游客购物车、刷新全局登录态，再跳转
+      await rehydrate();
+      if (role === "admin") {
+        router.push("/admin/import-price");
+      } else if (role === "supplier") {
+        router.push("/supplier/import-price");
+      } else {
+        router.push(redirect);
+        router.refresh();
+      }
+    },
+    [rehydrate, redirect, router]
+  );
 
   return (
-    <div className="w-full max-w-md bg-white rounded-lg shadow-md p-8">
-      <div className="flex items-center gap-2 mb-6">
-        <LogIn className="w-6 h-6 text-green-700" />
-        <h1 className="text-xl font-bold text-slate-800">Customer Login</h1>
-      </div>
-
-      {error && <div className="mb-4 p-3 bg-rose-50 text-rose-700 text-sm rounded-md">{error}</div>}
-
-      <form onSubmit={onSubmit} autoComplete="off" className="space-y-4">
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Email</label>
-          <input type="text" inputMode="email" required autoComplete="new-password" data-lpignore="true" data-form-type="other" value={email} onChange={(e) => setEmail(e.target.value)}
-            className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:border-green-500" />
-        </div>
-        <div>
-          <label className="block text-sm font-medium text-slate-700 mb-1">Password</label>
-          <input type="password" required autoComplete="new-password" data-lpignore="true" data-form-type="other" value={password} onChange={(e) => setPassword(e.target.value)}
-            className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm focus:outline-none focus:border-green-500" />
-        </div>
-        <button type="submit" disabled={loading}
-          className="w-full py-2 bg-green-700 text-white rounded-md text-sm font-medium hover:bg-green-800 disabled:opacity-60">
-          {loading ? "Signing in..." : "Sign In"}
-        </button>
-      </form>
-
-      <p className="mt-4 text-center text-sm text-slate-600">
-        Don&apos;t have an account?{" "}
-        <a href="/auth/customer-register" className="text-green-700 hover:underline">Register</a>
-      </p>
-    </div>
+    <LoginModal
+      initialView="login"
+      onClose={() => router.push("/")}
+      onLoggedIn={handleLoggedIn}
+    />
   );
 }
 
 // Suspense 包裹：useSearchParams() 静态预渲染必须置于 Suspense 边界内
 export default function CustomerLoginPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="w-full max-w-md bg-white rounded-lg shadow-md p-8 text-slate-500 text-sm">
-          Loading...
-        </div>
-      }
-    >
+    <Suspense fallback={null}>
       <CustomerLoginInner />
     </Suspense>
   );
