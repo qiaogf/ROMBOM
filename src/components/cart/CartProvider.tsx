@@ -121,7 +121,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (pending.length > 0) {
       await serverMergeGuestCart(toMergeInputs(pending));
       clearGuestStorage();
-      setGuestItems([]);
       mergedAnything = true;
     }
     const cart = await getCurrentCart();
@@ -361,8 +360,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  // 登录成功：合并游客本地车入库（服务端逐行校验），清空本地，刷新徽标
+  // 登录成功：合并游客本地车入库（服务端逐行校验），刷新徽标与全局登录态
   const mergeGuestCartOnLogin = useCallback(async () => {
+    // 登录态必须先置位：HeaderNav 依赖它重新拉取用户名（Log in → Logout）
+    setIsLoggedIn(true);
+    isLoggedInRef.current = true;
+    loginCheckedRef.current = true;
     if (guestItems.length === 0) {
       // 无本地行也要刷新一次服务端车（幂等）
       const cart = await getCurrentCart();
@@ -370,8 +373,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
       return { merged: 0, failed: 0 };
     }
     const res = await serverMergeGuestCart(toMergeInputs(guestItems));
+    // 只清本地存储，不清内存里的 guestItems：
+    // 此时服务端渲染的 isLoggedIn prop 还是 false，CartContent 仍走游客分支，
+    // 一旦 setGuestItems([]) 会立刻渲染出 “Your cart is empty” 的空态闪烁。
+    // 保留内存数据直到 router.refresh() 让服务端以登录态重渲染。
     clearGuestStorage();
-    setGuestItems([]);
     const cart = await getCurrentCart();
     dispatch({ type: "HYDRATE", cart: toSnapshot(cart) });
     if (res.failed > 0) pushToast("info", res.message);

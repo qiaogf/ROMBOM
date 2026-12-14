@@ -7,7 +7,7 @@
  */
 import { useState, useCallback, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Mail } from "lucide-react";
 import { logout } from "@/app/actions/authActions";
 import { useCart } from "@/components/cart/CartProvider";
@@ -19,8 +19,9 @@ export function HeaderNav() {
   const [showEmail, setShowEmail] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
   const [userName, setUserName] = useState<string | null>(null);
-  const { state, rehydrate } = useCart();
+  const { state, rehydrate, isLoggedIn: cartLoggedIn } = useCart();
   const router = useRouter();
+  const pathname = usePathname();
   const loggedIn = Boolean(userName);
 
   // 页面为静态渲染，登录态异步补充（/api/me 轻量查询）
@@ -38,23 +39,31 @@ export function HeaderNav() {
     void refreshUser();
   }, [refreshUser]);
 
+  // 任意位置（页头弹窗 / 购物车页 Submit Order 弹窗）登录成功后，
+  // CartProvider 会把 isLoggedIn 置为 true；此处据此重新拉取用户名，
+  // 让顶部按钮立即从 Log in 变为 Logout，无需手动刷新页面。
+  useEffect(() => {
+    if (cartLoggedIn) void refreshUser();
+  }, [cartLoggedIn, refreshUser]);
+
   const handleLoggedIn = useCallback(
     async (role?: AccountRole) => {
       setShowLogin(false);
-      // 关键：必须 await 购物车合并 + 登录态刷新后再路由跳转。
-      // 之前用 void 直接跳转，Cart 页和新 HeaderNav 会先按初始空状态渲染
-      // （购物车空 + 按钮仍显示 Login），等异步回调跑完才 HYDRATE/setState，
-      // 造成 1 秒左右的闪烁。
+      // 必须 await 购物车合并 + 登录态刷新后再路由跳转，
+      // 否则目标页会先按初始状态渲染（空购物车 / 按钮仍显示 Log in）。
       await Promise.all([rehydrate(), refreshUser()]);
       if (role === "admin") {
         router.push("/admin/import-price");
       } else if (role === "supplier") {
         router.push("/supplier/import-price");
+      } else if (pathname === "/cart") {
+        // 已在购物车页：push 同一路由不会重渲染，需 refresh 让服务端以登录态重渲染
+        router.refresh();
       } else {
         router.push("/cart");
       }
     },
-    [rehydrate, refreshUser, router]
+    [rehydrate, refreshUser, router, pathname]
   );
 
   const handleLogout = useCallback(async () => {
