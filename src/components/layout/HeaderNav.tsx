@@ -46,6 +46,12 @@ export function HeaderNav() {
     if (cartLoggedIn) void refreshUser();
   }, [cartLoggedIn, refreshUser]);
 
+  // 跨页导航后 HeaderNav 不重新挂载，登录态可能已过期/变更但头部未刷新。
+  // 每次路由切换时重新拉取一次用户信息，确保按钮状态与实际登录态一致。
+  useEffect(() => {
+    void refreshUser();
+  }, [pathname, refreshUser]);
+
   const handleLoggedIn = useCallback(
     async (role?: AccountRole) => {
       setShowLogin(false);

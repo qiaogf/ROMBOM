@@ -192,8 +192,26 @@ export function useCartPageActions(cart: CartWithItems | null): CartPageActions 
     if (isSubmitting) return;
     setError("");
     setIsSubmitting(true);
+
+    // 大购物车下单时服务端事务（校验+建单+预留库存+清车）可能耗时较长，
+    // 跨境库单次 RTT 0.5~1.5s，多件商品叠加后偶发超过网关/浏览器等待上限。
+    // 此时订单通常已在服务端落库，但前端收不到响应会一直卡在 Submitting。
+    // 加一道客户端超时保护：40s 未返回则跳转到订单页，让用户自行找到刚创建的订单继续支付。
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      setError(
+        "Order is being processed. If it does not appear shortly, check your Orders page to complete payment."
+      );
+      setIsSubmitting(false);
+      void rehydrate();
+      router.push("/orders");
+    }, 40000);
+
     try {
       const res = await createOrderFromCart();
+      if (timedOut) return;
+      window.clearTimeout(timeoutId);
       if (res.success && res.order) {
         void rehydrate();
         router.push(`/checkout?orderId=${res.order.orderId}`);
@@ -202,6 +220,8 @@ export function useCartPageActions(cart: CartWithItems | null): CartPageActions 
         setIsSubmitting(false);
       }
     } catch {
+      if (timedOut) return;
+      window.clearTimeout(timeoutId);
       setError("An error occurred. Please try again.");
       setIsSubmitting(false);
     }

@@ -17,19 +17,18 @@ function getDatePrefix(d: Date = new Date()): string {
  * - 同一天内按顺序递增，取当天所有订单（含已取消）的最大序号 + 1
  * - 不复用已取消订单的号码：orderNumber 有唯一约束，旧 cancelled 行仍占着该号，
  *   直接复用会触发 P2002。号码有空洞是正常现象。
+ * - 用单条 SQL 聚合直接取 MAX(序号)，避免把当天全部订单加载到内存（订单量大时显著提速）
  */
 export async function generateSalesOrderNumber(tx: Prisma.TransactionClient): Promise<string> {
   const prefix = getDatePrefix();
-  const orders = await tx.salesOrder.findMany({
-    where: { orderNumber: { startsWith: `${prefix}-` } },
-    select: { orderNumber: true },
-  });
-
-  let maxSeq = 0;
-  for (const o of orders) {
-    const seq = parseInt(o.orderNumber.slice(prefix.length + 1), 10);
-    if (!Number.isNaN(seq) && seq > maxSeq) maxSeq = seq;
-  }
+  const likePattern = `${prefix}-%`;
+  // SUBSTRING 从第 prefix.length + 2 个字符开始（前缀 + 连字符），取后续数字部分转 int 取 MAX
+  const rows = await tx.$queryRaw<{ maxseq: bigint | null }[]>(PrismaNS.sql`
+    SELECT MAX(CAST(SUBSTRING("orderNumber" FROM ${PrismaNS.raw(String(prefix.length + 2))} FOR 10) AS INTEGER)) AS maxseq
+    FROM "SalesOrder"
+    WHERE "orderNumber" LIKE ${likePattern}
+  `);
+  const maxSeq = Number(rows[0]?.maxseq ?? 0);
   return `${prefix}-${maxSeq + 1}`;
 }
 
