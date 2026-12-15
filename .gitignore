@@ -65,8 +65,8 @@ lerna-debug.log*
 # Runtime Data
 # ========================
 order-files/
-# 运行时上传的热点图（服务器卷持久化，不入版本库）
-uploads/
+# 运行时上传的热点图（服务器卷持久化，不入版本库；前导斜杠限定根目录，避免误伤 src/app/uploads 路由源码）
+/uploads/
 *.pid
 *.seed
 *.pid.lock
