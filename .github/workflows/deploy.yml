@@ -105,11 +105,13 @@ jobs:
           run_remote "[ -n '$APP_DIR' ] && [ -d '$APP_DIR' ] && cd '$APP_DIR' && find . -maxdepth 1 -mindepth 1 \
             ! -name '.env*' ! -name 'certs' ! -name 'order-files' ! -name '.git' \
             ! -name 'node_modules' ! -name '.next' ! -name 'backups' ! -name 'exports' \
+            ! -name 'uploads' \
             -exec rm -rf {} +" 2>&1 | tee -a "$LOG" || fail
           tar --exclude='./node_modules' \
               --exclude='./.next' \
               --exclude='./.git' \
               --exclude='./order-files' \
+              --exclude='./uploads' \
               --exclude='./certs' \
               --exclude='./.env' \
               --exclude='./.env.*' \

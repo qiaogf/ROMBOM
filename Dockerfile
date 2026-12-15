@@ -42,7 +42,7 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0
 RUN groupadd --system --gid 1001 nodejs \
  && useradd --system --uid 1001 --gid nodejs nextjs \
- && mkdir -p /app/order-files \
+ && mkdir -p /app/order-files /app/uploads/hotspot \
  && chown -R nextjs:nodejs /app
 
 WORKDIR /app

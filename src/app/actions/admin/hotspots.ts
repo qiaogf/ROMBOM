@@ -301,13 +301,17 @@ export async function uploadImage(
       ext = m ? m[0] : ".webp";
     }
 
-    const dir = path.join(process.cwd(), "public", "images", "hotspot");
+    // 运行时上传不能写 public：standalone 只保证服务构建期打包进 public 的静态文件，
+    // 运行时新增的文件会 404；且部署会重建容器并清空源码目录，写进去的文件随后丢失。
+    // 改为写入独立的 uploads/ 目录（docker-compose 挂载卷持久化，部署白名单保留），
+    // 对外由 src/app/uploads/hotspot/[filename]/route.ts 动态提供。
+    const dir = path.join(process.cwd(), "uploads", "hotspot");
     await mkdir(dir, { recursive: true });
     const filename = `${Date.now()}-${randomUUID().slice(0, 8)}${ext}`;
     const abs = path.join(dir, filename);
     await writeFile(abs, bytes);
 
-    const imagePath = `/images/hotspot/${filename}`;
+    const imagePath = `/uploads/hotspot/${filename}`;
     // 新图默认排在最后：现有最大 sortOrder + 1（两位数字上限 99）
     const agg = await prisma.hotspotImage.aggregate({ _max: { sortOrder: true } });
     const sortOrder = Math.min((agg._max.sortOrder ?? 0) + 1, 99);
@@ -380,9 +384,14 @@ export async function deleteImage(imageId: string): Promise<AdminActionResult> {
     const img = await prisma.hotspotImage.findUnique({ where: { imageId } });
     if (!img) return { ok: false, message: "Image not found" };
 
-    if (img.imagePath.startsWith("/images/hotspot/")) {
-      const abs = path.join(process.cwd(), "public", img.imagePath);
-      try { await unlink(abs); } catch {}
+    // 新图在 uploads/hotspot/，历史提交到 git 的图在 public/images/hotspot/
+    const rel = img.imagePath.startsWith("/uploads/hotspot/")
+      ? img.imagePath.slice(1)
+      : img.imagePath.startsWith("/images/hotspot/")
+        ? path.join("public", img.imagePath)
+        : null;
+    if (rel) {
+      try { await unlink(path.join(process.cwd(), rel)); } catch {}
     }
 
     await prisma.hotspotImage.delete({ where: { imageId } });
