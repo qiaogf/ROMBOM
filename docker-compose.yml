@@ -29,8 +29,9 @@ services:
     volumes:
       # 单证/水单存档，先执行：mkdir -p order-files && sudo chown -R 1001:1001 order-files
       - ./order-files:/app/order-files
-      # 运行时上传的热点图：命名/绑定卷持久化，避免部署重建容器后图片 404
-      - ./uploads:/app/uploads
+      # 运行时上传的热点图：命名卷持久化，且卷会用镜像内 /app/uploads
+      # （已 chown 给 nextjs）初始化权限，避免 bind mount 导致 root 属主不可写
+      - uploads:/app/uploads
       # Next 图片优化结果持久化：容器重建/重新部署后不必重新压缩，
       # 首访不会因冷缓存等待数秒（卷挂在镜像内已授权的目录上，属主仍是 1001）
       - next_img_cache:/app/.next/cache/images
@@ -72,3 +73,4 @@ volumes:
   caddy_data:
   caddy_config:
   next_img_cache:
+  uploads:
