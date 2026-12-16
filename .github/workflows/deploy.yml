@@ -123,8 +123,8 @@ jobs:
               --exclude='*.log' \
               -czf - . | run_remote "mkdir -p '$APP_DIR' && tar xzf - -C '$APP_DIR'" 2>&1 | tee -a "$LOG" || fail
 
-          echo "===== 2) 清理构建缓存（不清运行中的容器）====="
-          run_remote "docker builder prune -f; docker image prune -f; df -h /" 2>&1 | tee -a "$LOG" || true
+          echo "===== 2) 清理构建缓存（彻底清掉，保证每次都完整重建）====="
+          run_remote "docker builder prune -af; docker image prune -af; df -h /" 2>&1 | tee -a "$LOG" || true
 
           echo "===== 3) 构建镜像（保留旧容器，构建失败不影响线上）====="
           if ! run_remote "cd '$APP_DIR' && bash -s" <<'REMOTE' 2>&1 | tee -a "$LOG"
@@ -133,8 +133,8 @@ jobs:
           grep -q '^DATABASE_URL=' .env.production && echo "DATABASE_URL present"
           grep -q '^DOMAIN=' .env.production && echo "DOMAIN present"
           echo "--- disk before ---"; df -h / | tail -2; free -m | head -2
-          echo "--- docker compose build ---"
-          docker compose --env-file .env.production build --progress=plain
+          echo "--- docker compose build (no-cache) ---"
+          docker compose --env-file .env.production build --no-cache --progress=plain
           REMOTE
           then
             echo "===== 构建失败，收集现场 =====" | tee -a "$LOG"
@@ -143,10 +143,11 @@ jobs:
           fi
 
           echo "===== 4) 切换容器 ====="
-          # Caddyfile 通过 bind mount 挂进容器。上传前会先清空再解压，文件 inode 变化，
-          # 运行中的 caddy 容器仍指向被删除的旧 inode（reload 只会读到旧配置），
+          # 新镜像 build --no-cache 确保代码全新，up 时必须 force-recreate 所有容器（app + caddy）
+          # 让它们重新拉起并加载新镜像。Caddyfile 通过 bind mount 挂入容器，
+          # 上传前会先清空再解压，文件 inode 变化，运行中的 caddy 容器仍指向被删除的旧 inode，
           # 因此必须 --force-recreate caddy，让它重新绑定新文件。
-          run_remote "cd '$APP_DIR' && docker compose --env-file .env.production up -d --remove-orphans --force-recreate caddy && sleep 3 && docker compose --env-file .env.production up -d --remove-orphans && sleep 5 && docker compose ps" 2>&1 | tee -a "$LOG" || fail
+          run_remote "cd '$APP_DIR' && docker compose --env-file .env.production up -d --remove-orphans --force-recreate && sleep 5 && docker compose ps" 2>&1 | tee -a "$LOG" || fail
 
           echo "===== 5) 预热图片优化缓存 ====="
           # /_next/image 首次请求要现场压缩（1 vCPU 下大图可达数秒），首访者会明显感到图片"迟到"。
