@@ -193,6 +193,20 @@ export function useCartPageActions(cart: CartWithItems | null): CartPageActions 
     setError("");
     setIsSubmitting(true);
 
+    // 跳转必须可靠：App Router 在有 Server Action 飞行中时会延迟导航，
+    // 曾出现下单成功后一直停在 Submitting、URL 卡在 /cart 的情况
+    // （紧跟 router.push 的 rehydrate 是 Server Action，会阻塞导航）。
+    // 因此这里只用 router.push + 3s 后整页跳转兜底，不并发任何其他 action。
+    const goTo = (url: string) => {
+      router.push(url);
+      window.setTimeout(() => {
+        const targetPath = url.split("?")[0];
+        if (window.location.pathname !== targetPath) {
+          window.location.href = url;
+        }
+      }, 3000);
+    };
+
     // 大购物车下单时服务端事务（校验+建单+预留库存+清车）可能耗时较长，
     // 跨境库单次 RTT 0.5~1.5s，多件商品叠加后偶发超过网关/浏览器等待上限。
     // 此时订单通常已在服务端落库，但前端收不到响应会一直卡在 Submitting。
@@ -204,8 +218,7 @@ export function useCartPageActions(cart: CartWithItems | null): CartPageActions 
         "Order is being processed. If it does not appear shortly, check your Orders page to complete payment."
       );
       setIsSubmitting(false);
-      void rehydrate();
-      router.push("/orders");
+      goTo("/orders");
     }, 40000);
 
     try {
@@ -213,8 +226,9 @@ export function useCartPageActions(cart: CartWithItems | null): CartPageActions 
       if (timedOut) return;
       window.clearTimeout(timeoutId);
       if (res.success && res.order) {
+        goTo(`/checkout?orderId=${res.order.orderId}`);
+        // 徽标同步放到导航之后，避免 Server Action 阻塞路由跳转
         void rehydrate();
-        router.push(`/checkout?orderId=${res.order.orderId}`);
       } else {
         setError(res.message || "Failed to create order");
         setIsSubmitting(false);
