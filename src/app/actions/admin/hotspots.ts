@@ -7,6 +7,7 @@ import { revalidateTag, unstable_cache } from "next/cache";
 import { writeFile, mkdir, unlink } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
+import sharp from "sharp";
 
 // =================================================================
 // Types
@@ -301,6 +302,25 @@ export async function uploadImage(
       ext = m ? m[0] : ".webp";
     }
 
+    // 位图统一压缩为 webp：原图 PNG 动辄 3MB，直接存会让后台预览、首页首访优化都要
+    // 现场加载/压缩数 MB，单图加载可达 15~30s。这里限制最长边 2048（热点坐标为百分比，
+    // 缩放不影响标注精度），quality 82 后体积降到 ~200KB，加载降到 1~2s。
+    // SVG/GIF 保留原样：SVG 是矢量、GIF 可能含动画，栅格化会丢失特性。
+    const isBitmap = [".png", ".jpg", ".jpeg", ".webp"].includes(ext);
+    let outBytes: Buffer = bytes;
+    if (isBitmap) {
+      try {
+        outBytes = await sharp(bytes)
+          .resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
+          .webp({ quality: 82 })
+          .toBuffer();
+        ext = ".webp";
+      } catch {
+        // sharp 异常时退回原图，保证上传不失败
+        outBytes = bytes;
+      }
+    }
+
     // 运行时上传不能写 public：standalone 只保证服务构建期打包进 public 的静态文件，
     // 运行时新增的文件会 404；且部署会重建容器并清空源码目录，写进去的文件随后丢失。
     // 改为写入独立的 uploads/ 目录（docker-compose 挂载卷持久化，部署白名单保留），
@@ -309,7 +329,7 @@ export async function uploadImage(
     await mkdir(dir, { recursive: true });
     const filename = `${Date.now()}-${randomUUID().slice(0, 8)}${ext}`;
     const abs = path.join(dir, filename);
-    await writeFile(abs, bytes);
+    await writeFile(abs, outBytes);
 
     const imagePath = `/uploads/hotspot/${filename}`;
     // 新图默认排在最后：现有最大 sortOrder + 1（两位数字上限 99）

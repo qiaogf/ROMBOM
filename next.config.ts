@@ -42,7 +42,9 @@ const nextConfig: NextConfig = {
   // exceljs 依赖链 exceljs→unzipper→fstream→rimraf 含动态 require，
   // Turbopack 打包时会将 rimraf 外部化为带哈希的模块名导致运行时找不到；
   // 标记为服务端外部包，由 Node 原生 require 解析
-  serverExternalPackages: ["exceljs"],
+  // sharp 同理：原生 .node 二进制不能被 Turbopack 打包，且 standalone 运行期
+  // 由 route handler / server action 直接 require（图片压缩），必须保持外部包
+  serverExternalPackages: ["exceljs", "sharp"],
   compress: true,
   generateEtags: true,
   onDemandEntries: {

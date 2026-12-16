@@ -1005,6 +1005,7 @@ export default function HotspotEditor({ initialImages }: Props) {
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
+                    key={currentImage.imageId}
                     src={currentImage.imagePath}
                     alt={currentImage.name}
                     draggable={false}
