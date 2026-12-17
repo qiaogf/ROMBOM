@@ -128,7 +128,7 @@ export default async function RootPage() {
               )}
             </div>
 
-            {heroSections.map((section, i) => (
+            {heroSections.map((section) => (
               <section
                 key={section.imageId}
                 id={section.anchor}
@@ -143,7 +143,7 @@ export default async function RootPage() {
                 </h2>
                 <div className="border border-slate-200 rounded bg-white overflow-hidden">
                   <ProductionLineHero
-                    priority={i === 0}
+                    priority
                     alt={section.name}
                     dbData={{
                       imagePath: section.imagePath,
