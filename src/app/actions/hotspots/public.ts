@@ -16,6 +16,9 @@
  * 分组与树构建全部在内存完成；避免按图循环查库打爆 Neon 连接池。
  */
 
+import { readFile } from "fs/promises";
+import path from "path";
+import sharp from "sharp";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/../prisma/generated/client";
 import { buildSectionAnchors } from "@/lib/section-anchor";
@@ -58,12 +61,37 @@ export interface PublicHeroSection {
   imagePath: string;
   width: number;
   height: number;
+  /** 8px 宽模糊预览（base64 data URL），next/image blur 占位用；生成失败为 null */
+  blurDataURL: string | null;
   groups: PublicMenuGroup[];
 }
 
 // =================================================================
 // Helpers
 // =================================================================
+
+/**
+ * 生成 8px 宽的模糊预览 data URL：图片在懒加载完成前先显示模糊轮廓，
+ * 消除首访滚动到首屏外图片时的"延迟感"。仅 ~200 字节内联，不影响 HTML 体积。
+ * 运行于 unstable_cache 内（5 分钟一次），fs/sharp 开销可忽略。
+ */
+async function buildBlurDataURL(imagePath: string): Promise<string | null> {
+  try {
+    const rel = imagePath.split("?")[0];
+    // /uploads/... 映射到运行时上传目录；/images/... 映射到 standalone 的 public
+    const abs = rel.startsWith("/uploads/")
+      ? path.join(process.cwd(), rel)
+      : path.join(process.cwd(), "public", rel);
+    const buf = await readFile(abs);
+    const tiny = await sharp(buf)
+      .resize({ width: 8, withoutEnlargement: true })
+      .webp({ quality: 40 })
+      .toBuffer();
+    return `data:image/webp;base64,${tiny.toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
 
 /** 单个系列下最多展示的型号数（防止菜单过长） */
 const MAX_MODELS_PER_SERIES = 300;
@@ -400,6 +428,9 @@ async function buildHeroHotspotSections(): Promise<PublicHeroSection[]> {
   // 锚点去重：同名的图片追加 -2/-3 后缀，保证页内导航唯一
   const anchors = buildSectionAnchors(images.map((img) => img.name));
 
+  // 每张图的模糊占位并行生成（失败降级为 null，前端回落 empty 占位）
+  const blurs = await Promise.all(images.map((img) => buildBlurDataURL(img.imagePath)));
+
   return images.map((img, i) => ({
     imageId: img.imageId,
     name: img.name,
@@ -407,6 +438,7 @@ async function buildHeroHotspotSections(): Promise<PublicHeroSection[]> {
     imagePath: img.imagePath,
     width: img.width,
     height: img.height,
+    blurDataURL: blurs[i],
     groups: buildGroups(hotspotsByImage.get(img.imageId) ?? [], models, brandName, seriesName),
   }));
 }

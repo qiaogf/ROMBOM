@@ -149,6 +149,7 @@ export default async function RootPage() {
                       imagePath: section.imagePath,
                       width: section.width || 1600,
                       height: section.height || 900,
+                      blurDataURL: section.blurDataURL,
                       groups: section.groups,
                     }}
                   />

@@ -30,6 +30,8 @@ interface Props {
     imagePath: string;
     width: number;
     height: number;
+    /** 服务端生成的模糊占位图，懒加载完成前先显示轮廓 */
+    blurDataURL?: string | null;
     groups: MenuGroup[];
   };
   /** 图片替代文本（取板块名称，利于 SEO 与无障碍） */
@@ -198,6 +200,8 @@ export default function ProductionLineHero({ dbData, alt, priority = false }: Pr
           width={dbData.width || 1600}
           height={dbData.height || 900}
           sizes="(max-width: 1024px) 100vw, 1100px"
+          placeholder={dbData.blurDataURL ? "blur" : "empty"}
+          blurDataURL={dbData.blurDataURL ?? undefined}
           className="block h-auto w-full"
           priority={priority}
         />
@@ -217,6 +221,8 @@ export default function ProductionLineHero({ dbData, alt, priority = false }: Pr
         height={dbData.height || 900}
         priority={priority}
         sizes="(max-width: 1024px) 100vw, 1100px"
+        placeholder={dbData.blurDataURL ? "blur" : "empty"}
+        blurDataURL={dbData.blurDataURL ?? undefined}
         className="block h-auto w-full"
       />
 
