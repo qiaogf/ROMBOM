@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ShoppingCart, Plus, Minus, Package, Loader2 } from "lucide-react";
 import type { SeriesGroup, Product } from "@/lib/db-service";
 import { useCart } from "@/components/cart/CartProvider";
@@ -83,15 +83,50 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
 
   const qtyBtn = "w-5 h-5 flex items-center justify-center border border-slate-300 rounded disabled:opacity-40 hover:bg-slate-100 active:bg-amber-200 text-slate-600 shrink-0";
 
+  // Model 列自适应：最小宽度保持现有 20ch；本页最长型号超出时按实际文本撑开，
+  // 剩余空间由 Description 列（sm:w-auto）吸收，两列总宽不变，其他列宽不受影响。
+  const longestModel = useMemo(() => {
+    let longest = "";
+    for (const g of seriesGroups) {
+      for (const p of g.products) {
+        const m = p.model ?? "";
+        if (m.length > longest.length) longest = m;
+      }
+    }
+    return longest;
+  }, [seriesGroups]);
+
+  const modelMeasureRef = useRef<HTMLSpanElement>(null);
+  const baseMeasureRef = useRef<HTMLSpanElement>(null);
+  const [modelColWidth, setModelColWidth] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    const modelEl = modelMeasureRef.current;
+    const baseEl = baseMeasureRef.current;
+    if (!modelEl || !baseEl) return;
+    // 单元格 px-1.5 左右共 12px；搜索命中时高亮 mark 另占 px-0.5 共 4px
+    const pad = 12 + (searchQuery ? 4 : 0);
+    // 基准 = 20 个 "0" 字形宽度（即现有 20ch 列宽），保证最小宽度严格等于现状
+    const w = Math.max(modelEl.offsetWidth + pad, baseEl.offsetWidth);
+    setModelColWidth(`${w}px`);
+  }, [longestModel, searchQuery]);
+
   // 扁平报价表：单表头 + 系列分组行（一个 thead 管所有 series）
   return (
     <div>
+      {/* 离屏测量元素：与 Model 单元格同字体，用于计算自适应列宽（不可见、不占布局） */}
+      <span ref={modelMeasureRef} aria-hidden className="absolute invisible whitespace-pre text-[11px] font-semibold">
+        {longestModel}
+      </span>
+      <span ref={baseMeasureRef} aria-hidden className="absolute invisible whitespace-pre text-[11px] font-semibold">
+        {"00000000000000000000"}
+      </span>
       <div className="overflow-x-auto scroll-smooth">
         <table className="w-full min-w-[720px] text-[11px] border-collapse table-fixed">
           {/* PC 端列宽按字段字符上限固定（ch 单位）；移动端用紧凑百分比自适应，全部列保留 */}
           <colgroup>
             <col className="w-[12%] sm:w-[12ch]" />
-            <col className="w-[20ch]" />
+            <col className="w-[20ch]" style={modelColWidth ? { width: modelColWidth } : undefined} />
             <col className="w-[22%] sm:w-auto" />
             <col className="w-[10%] sm:w-[10ch]" />
             <col className="w-[10%] sm:w-[10ch]" />
