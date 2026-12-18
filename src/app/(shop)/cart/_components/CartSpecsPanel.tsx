@@ -54,7 +54,7 @@ export function CartSpecsPanel({ items, isLoggedIn = true, onRequireLogin }: Pro
                     {!d.datasheetAvailable ? (
                       <span className="text-slate-400">—</span>
                     ) : isLoggedIn && link ? (
-                      <a href={link} target="_blank" rel="noopener noreferrer" className="text-[#336633] underline hover:text-[#2d5a2d]">
+                      <a href={link} target="_blank" rel="noopener noreferrer" className="text-emerald-600 underline hover:text-emerald-700">
                         Link
                       </a>
                     ) : (
@@ -63,7 +63,7 @@ export function CartSpecsPanel({ items, isLoggedIn = true, onRequireLogin }: Pro
                         type="button"
                         onClick={onRequireLogin}
                         title="Login to view datasheet"
-                        className="text-[#336633] underline hover:text-[#2d5a2d]"
+                        className="text-emerald-600 underline hover:text-emerald-700"
                       >
                         Link
                       </button>

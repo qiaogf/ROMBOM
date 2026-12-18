@@ -200,7 +200,7 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
                       {/* data-nosnippet：价格不进入搜索结果摘要，页面其余内容正常索引（SEO） */}
                       <td data-nosnippet className="px-1.5 py-1 tabular-nums align-middle">
                         {inquiry ? (
-                          <span className="italic font-medium text-slate-400">Inquiry</span>
+                          <span className="italic font-medium text-slate-400">RFQ</span>
                         ) : (
                           <div className="flex items-center gap-1 whitespace-nowrap">
                             <span className="font-semibold text-slate-900">{product.price.toFixed(2)}</span>
