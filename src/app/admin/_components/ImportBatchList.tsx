@@ -34,6 +34,8 @@ function formatDate(d: Date): string {
 // 2026-11-01 起 Product 导航按需求独立调整：Series 单行不换行、Imported→Import 去图标、Act 紧凑、table-fixed 消除横向滑条；
 // 2026-11-18 移除 Status 列，Act 仅保留 Delete 按钮，并重排列宽
 // 与 Price 导航 PriceBatchList 不再保持完全一致
+// 2026-12-18 去掉内层 overflow 容器：横向滚动交给外层可视高度固定的容器，
+// 这样横向滚动条始终固定在面板底部，不必先滚到列表最底部才出现
 export function ImportBatchList({ batches, detailHref, emptyHint }: ImportBatchListProps) {
   if (batches.length === 0) {
     return (
@@ -44,28 +46,27 @@ export function ImportBatchList({ batches, detailHref, emptyHint }: ImportBatchL
   }
 
   return (
-    <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] table-fixed text-xs">
-          <colgroup>
-            <col className="w-[24%]" />
-            <col className="w-[20%]" />
-            <col className="w-[26%]" />
-            <col className="w-[11%]" />
-            <col className="w-[8%]" />
-            <col className="w-[11%]" />
-          </colgroup>
-          <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
-            <tr>
-              <th className="px-1.5 py-1 text-left">File</th>
-              <th className="px-1.5 py-1 text-left">By</th>
-              <th className="px-1.5 py-1 text-left">Series</th>
-              <th className="px-1.5 py-1 text-left">Import</th>
-              <th className="px-1.5 py-1 text-right">Rec</th>
-              <th className="px-1.5 py-1 text-left">Act</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
+    <div className="bg-white border border-slate-200 rounded-lg">
+      <table className="w-full min-w-[640px] table-fixed text-xs">
+        <colgroup>
+          <col className="w-[24%]" />
+          <col className="w-[20%]" />
+          <col className="w-[26%]" />
+          <col className="w-[11%]" />
+          <col className="w-[8%]" />
+          <col className="w-[11%]" />
+        </colgroup>
+        <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
+          <tr>
+            <th className="px-1.5 py-1 text-left">File</th>
+            <th className="px-1.5 py-1 text-left">By</th>
+            <th className="px-1.5 py-1 text-left">Series</th>
+            <th className="px-1.5 py-1 text-left">Import</th>
+            <th className="px-1.5 py-1 text-right">Rec</th>
+            <th className="px-1.5 py-1 text-left">Act</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
             {batches.map((b) => {
               const status = b.approvalStatus as "pending" | "approved";
               return (
@@ -141,8 +142,7 @@ export function ImportBatchList({ batches, detailHref, emptyHint }: ImportBatchL
               );
             })}
           </tbody>
-        </table>
-      </div>
+      </table>
     </div>
   );
 }

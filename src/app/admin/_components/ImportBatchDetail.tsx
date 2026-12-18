@@ -209,47 +209,47 @@ export function ImportBatchDetail({ batch, items, modelPrices, backHref }: Impor
         <div />
       </div>
 
-      <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[680px] text-[11px]">
-            <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
-              <tr>
-                {TABLE_HEADERS.map((h) => (
-                  <th key={h} className="px-1.5 py-1 text-left whitespace-nowrap">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {isPending ? (
-                items.length === 0 ? (
-                  <tr>
-                    <td colSpan={TABLE_HEADERS.length} className="px-3 py-6 text-center text-slate-400">
-                      No staged rows in this file.
-                    </td>
-                  </tr>
-                ) : (
-                  items.map((it) => (
-                    <tr key={it.itemId} className="hover:bg-slate-50">
-                      {renderRowCells(it)}
-                    </tr>
-                  ))
-                )
-              ) : modelPrices.length === 0 ? (
+      {/* 不套内层 overflow 容器：横向滚动交给页面级固定高度的滚动容器，
+          横向滚动条始终固定在面板底部可见，无需先滚到底 */}
+      <div className="bg-white border border-slate-200 rounded-lg">
+        <table className="w-full min-w-[680px] text-[11px]">
+          <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
+            <tr>
+              {TABLE_HEADERS.map((h) => (
+                <th key={h} className="px-1.5 py-1 text-left whitespace-nowrap">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {isPending ? (
+              items.length === 0 ? (
                 <tr>
                   <td colSpan={TABLE_HEADERS.length} className="px-3 py-6 text-center text-slate-400">
-                    No model prices in this file.
+                    No staged rows in this file.
                   </td>
                 </tr>
               ) : (
-                modelPrices.map((mp) => (
-                  <tr key={mp.modelPriceId} className="hover:bg-slate-50">
-                    {renderRowCells(mp)}
+                items.map((it) => (
+                  <tr key={it.itemId} className="hover:bg-slate-50">
+                    {renderRowCells(it)}
                   </tr>
                 ))
-              )}
-            </tbody>
-          </table>
-        </div>
+              )
+            ) : modelPrices.length === 0 ? (
+              <tr>
+                <td colSpan={TABLE_HEADERS.length} className="px-3 py-6 text-center text-slate-400">
+                  No model prices in this file.
+                </td>
+              </tr>
+            ) : (
+              modelPrices.map((mp) => (
+                <tr key={mp.modelPriceId} className="hover:bg-slate-50">
+                  {renderRowCells(mp)}
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
       </div>
     </div>
   );
