@@ -142,12 +142,13 @@ export function normalizeLeadtime(value: string | null | undefined): string {
 // ── 字段长度上限（字符）—— 超限行在导入时拒绝 ──
 // Category 不在此列：它必须匹配导航已有类目（存在性校验已覆盖，且已存在类目名可超 15 字符）
 // Model 放宽到 60：Danfoss 等品牌的长型号编码可达 40 字符（如 FC-302P2K2T5E20H1XXXXXSXXXXAL）
+// Description 放宽到 200：Danfoss 功率规格描述可达 154 字符；展示端均有截断保护（line-clamp-2 / truncate）
 const FIELD_LIMITS = {
   brandname: 15,
   series: 50,
   model: 60,
   productname: 50,
-  description: 150,
+  description: 200,
 } as const;
 
 /**
