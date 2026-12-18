@@ -36,8 +36,12 @@ interface Props {
   };
   /** 图片替代文本（取板块名称，利于 SEO 与无障碍） */
   alt?: string;
-  /** 首屏第一张图优先加载，其余懒加载 */
+  /** 首屏图优先 eager 加载 + preload；非首屏应设 false 搭配 loading="lazy" */
   priority?: boolean;
+  /** 非首屏图传 "lazy"，滚动到附近才拉取，释放首屏带宽 */
+  loading?: "eager" | "lazy";
+  /** next/image fetchPriority，精细调度加载顺序 */
+  fetchPriority?: "high" | "low" | "auto";
 }
 
 // =================================================================
@@ -73,7 +77,13 @@ function buildColumns(root: PublicMenuNode[], path: string[]): PublicMenuNode[][
 // Component
 // =================================================================
 
-export default function ProductionLineHero({ dbData, alt, priority = false }: Props) {
+export default function ProductionLineHero({
+  dbData,
+  alt,
+  priority = false,
+  loading,
+  fetchPriority,
+}: Props) {
   const router = useRouter();
   const { addToCartByModelPrice, pushToast } = useCart();
 
@@ -204,6 +214,8 @@ export default function ProductionLineHero({ dbData, alt, priority = false }: Pr
           blurDataURL={dbData.blurDataURL ?? undefined}
           className="block h-auto w-full"
           priority={priority}
+          loading={loading}
+          fetchPriority={fetchPriority}
         />
       </div>
     );
@@ -220,6 +232,8 @@ export default function ProductionLineHero({ dbData, alt, priority = false }: Pr
         width={dbData.width || 1600}
         height={dbData.height || 900}
         priority={priority}
+        loading={loading}
+        fetchPriority={fetchPriority}
         sizes="(max-width: 1024px) 100vw, 1100px"
         placeholder={dbData.blurDataURL ? "blur" : "empty"}
         blurDataURL={dbData.blurDataURL ?? undefined}

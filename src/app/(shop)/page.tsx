@@ -128,34 +128,43 @@ export default async function RootPage() {
               )}
             </div>
 
-            {heroSections.map((section) => (
-              <section
-                key={section.imageId}
-                id={section.anchor}
-                aria-labelledby={`${section.anchor}-title`}
-                className="mb-6 scroll-mt-4"
-              >
-                <h2
-                  id={`${section.anchor}-title`}
-                  className="sr-only"
+            {heroSections.map((section, idx) => {
+              // 加载策略：
+              // · 前 2 张（首屏 + 次屏顶部）priority eager + preload → 秒开
+              // · 后 4 张 loading=lazy + fetchPriority=high → 滚动到附近才拉取，
+              //   浏览器优先调度但不抢占首屏带宽；blurDataURL 兜底模糊轮廓
+              const isAboveFold = idx < 2;
+              return (
+                <section
+                  key={section.imageId}
+                  id={section.anchor}
+                  aria-labelledby={`${section.anchor}-title`}
+                  className="mb-6 scroll-mt-4"
                 >
-                  {section.name}
-                </h2>
-                <div className="border border-slate-200 rounded bg-white overflow-hidden">
-                  <ProductionLineHero
-                    priority
-                    alt={section.name}
-                    dbData={{
-                      imagePath: section.imagePath,
-                      width: section.width || 1600,
-                      height: section.height || 900,
-                      blurDataURL: section.blurDataURL,
-                      groups: section.groups,
-                    }}
-                  />
-                </div>
-              </section>
-            ))}
+                  <h2
+                    id={`${section.anchor}-title`}
+                    className="sr-only"
+                  >
+                    {section.name}
+                  </h2>
+                  <div className="border border-slate-200 rounded bg-white overflow-hidden">
+                    <ProductionLineHero
+                      alt={section.name}
+                      priority={isAboveFold}
+                      loading={isAboveFold ? "eager" : "lazy"}
+                      fetchPriority={isAboveFold ? "high" : "auto"}
+                      dbData={{
+                        imagePath: section.imagePath,
+                        width: section.width || 1600,
+                        height: section.height || 900,
+                        blurDataURL: section.blurDataURL,
+                        groups: section.groups,
+                      }}
+                    />
+                  </div>
+                </section>
+              );
+            })}
           </div>
         ) : (
           <div className="flex min-h-[60vh] items-center justify-center border border-slate-200 rounded bg-gradient-to-b from-white to-slate-50 px-6 py-16">
