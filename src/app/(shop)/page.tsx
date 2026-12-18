@@ -129,10 +129,10 @@ export default async function RootPage() {
             </div>
 
             {heroSections.map((section, idx) => {
-              // 加载策略：
-              // · 前 2 张（首屏 + 次屏顶部）priority eager + preload → 秒开
-              // · 后 4 张 loading=lazy + fetchPriority=high → 滚动到附近才拉取，
-              //   浏览器优先调度但不抢占首屏带宽；blurDataURL 兜底模糊轮廓
+              // 加载策略（Next.js 16：priority 已废弃，用 loading/fetchPriority 表达）：
+              // · 前 2 张（首屏 + 次屏顶部）loading=eager + fetchPriority=high → 立即加载、最高调度
+              // · 后 4 张不传 props → 走默认 loading=lazy + fetchPriority=auto，
+              //   滚动到附近才拉取且不抢首屏带宽；blurDataURL 兜底模糊轮廓
               const isAboveFold = idx < 2;
               return (
                 <section
@@ -150,9 +150,8 @@ export default async function RootPage() {
                   <div className="border border-slate-200 rounded bg-white overflow-hidden">
                     <ProductionLineHero
                       alt={section.name}
-                      priority={isAboveFold}
-                      loading={isAboveFold ? "eager" : "lazy"}
-                      fetchPriority={isAboveFold ? "high" : "auto"}
+                      loading={isAboveFold ? "eager" : undefined}
+                      fetchPriority={isAboveFold ? "high" : undefined}
                       dbData={{
                         imagePath: section.imagePath,
                         width: section.width || 1600,

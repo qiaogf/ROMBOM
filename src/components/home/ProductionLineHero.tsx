@@ -36,11 +36,9 @@ interface Props {
   };
   /** 图片替代文本（取板块名称，利于 SEO 与无障碍） */
   alt?: string;
-  /** 首屏图优先 eager 加载 + preload；非首屏应设 false 搭配 loading="lazy" */
-  priority?: boolean;
-  /** 非首屏图传 "lazy"，滚动到附近才拉取，释放首屏带宽 */
+  /** 首屏图传 "eager" 立即加载；缺省为 next/image 默认 "lazy"（滚动到附近才拉取） */
   loading?: "eager" | "lazy";
-  /** next/image fetchPriority，精细调度加载顺序 */
+  /** 首屏图传 "high" 提升调度优先级；缺省 auto */
   fetchPriority?: "high" | "low" | "auto";
 }
 
@@ -77,13 +75,7 @@ function buildColumns(root: PublicMenuNode[], path: string[]): PublicMenuNode[][
 // Component
 // =================================================================
 
-export default function ProductionLineHero({
-  dbData,
-  alt,
-  priority = false,
-  loading,
-  fetchPriority,
-}: Props) {
+export default function ProductionLineHero({ dbData, alt, loading, fetchPriority }: Props) {
   const router = useRouter();
   const { addToCartByModelPrice, pushToast } = useCart();
 
@@ -200,45 +192,37 @@ export default function ProductionLineHero({
     setDrawerGroupId(group.id);
   };
 
+  // 主视觉 Image 唯一实例：空状态与热点态共用，仅 alt 默认值随有无热点而不同
+  const heroImage = (
+    <Image
+      src={dbData.imagePath}
+      alt={
+        alt ||
+        (groups.length === 0
+          ? "Flexible automated production line"
+          : "Flexible automated production line with conveyor loop, CNC machining cells, robots, pneumatic and hydraulic units, and machine vision sensors")
+      }
+      width={dbData.width || 1600}
+      height={dbData.height || 900}
+      loading={loading}
+      fetchPriority={fetchPriority}
+      sizes="(max-width: 1024px) 100vw, 1100px"
+      placeholder={dbData.blurDataURL ? "blur" : "empty"}
+      blurDataURL={dbData.blurDataURL ?? undefined}
+      className="block h-auto w-full"
+    />
+  );
+
   // Empty state: image uploaded but no hotspots yet — render the image alone
   if (groups.length === 0) {
     return (
-      <div className="relative w-full select-none bg-white">
-        <Image
-          src={dbData.imagePath}
-          alt={alt || "Flexible automated production line"}
-          width={dbData.width || 1600}
-          height={dbData.height || 900}
-          sizes="(max-width: 1024px) 100vw, 1100px"
-          placeholder={dbData.blurDataURL ? "blur" : "empty"}
-          blurDataURL={dbData.blurDataURL ?? undefined}
-          className="block h-auto w-full"
-          priority={priority}
-          loading={loading}
-          fetchPriority={fetchPriority}
-        />
-      </div>
+      <div className="relative w-full select-none bg-white">{heroImage}</div>
     );
   }
 
   return (
     <div className="relative w-full select-none bg-white">
-      <Image
-        src={dbData.imagePath}
-        alt={
-          alt ||
-          "Flexible automated production line with conveyor loop, CNC machining cells, robots, pneumatic and hydraulic units, and machine vision sensors"
-        }
-        width={dbData.width || 1600}
-        height={dbData.height || 900}
-        priority={priority}
-        loading={loading}
-        fetchPriority={fetchPriority}
-        sizes="(max-width: 1024px) 100vw, 1100px"
-        placeholder={dbData.blurDataURL ? "blur" : "empty"}
-        blurDataURL={dbData.blurDataURL ?? undefined}
-        className="block h-auto w-full"
-      />
+      {heroImage}
 
       {groups.map((group) => {
         const isOpen = openGroupId === group.id;
