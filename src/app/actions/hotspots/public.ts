@@ -22,6 +22,7 @@ import sharp from "sharp";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/../prisma/generated/client";
 import { buildSectionAnchors } from "@/lib/section-anchor";
+import { isFlatCategory } from "@/lib/db/products/queries";
 import { unstable_cache } from "next/cache";
 
 export interface PublicRect {
@@ -329,6 +330,18 @@ async function buildHeroHotspotSections(): Promise<PublicHeroSection[]> {
     orderBy: { hid: "asc" },
   });
 
+  // 扁平/特殊类目（<On Sale>、discontinued 等）的报价只在自己的类目页展示，
+  // 不进入首页热点菜单，避免与其他类目同品牌同型号串台
+  const allCategories = await prisma.category.findMany({
+    where: { isActive: true },
+    select: { categoryId: true, categoryName: true, slug: true },
+  });
+  const specialCategoryIds = new Set(
+    allCategories
+      .filter((c) => isFlatCategory(c.categoryName, c.slug))
+      .map((c) => c.categoryId)
+  );
+
   const hotspotsByImage = new Map<string, HotspotWithSelection[]>();
   for (const h of hotspots) {
     const list = hotspotsByImage.get(h.imageId);
@@ -392,10 +405,12 @@ async function buildHeroHotspotSections(): Promise<PublicHeroSection[]> {
       })
     : [];
 
-  // base 行强制保留；价格行只保留与产品表精确匹配的组合
+  // base 行强制保留；价格行只保留与产品表精确匹配的组合；
+  // 特殊类目（<On Sale> 等）的行剔除——只在其类目页展示
   const rowsById = new Map([...baseRows, ...candidateRows].map((r) => [r.modelPriceId, r]));
   const allModels: ModelRow[] = [...rowsById.values()]
     .filter((r) => pairKeys.has(pairKey(r)))
+    .filter((r) => !specialCategoryIds.has(r.categoryId))
     .map((r) => {
       const base = baseByPair.get(pairKey(r));
       return {

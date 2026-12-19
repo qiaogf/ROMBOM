@@ -8,7 +8,7 @@ import {
   getBrandsByCategorySlug,
   getProductGroupBySeries,
 } from "@/lib/db-service";
-import { displayCategoryName } from "@/lib/db/products/queries";
+import { displayCategoryName, isFlatCategory } from "@/lib/db/products/queries";
 import { prisma } from "@/lib/prisma";
 import { hasCartableModel } from "@/lib/cart-display";
 
@@ -22,14 +22,17 @@ export async function generateStaticParams() {
     // discontinued 只是标记值：不生成 catalog 静态页（仅 /category/discontinued 扁平页展示）
     where: { category: { slug: { not: "discontinued" } } },
     select: {
-      category: { select: { slug: true } },
+      category: { select: { slug: true, categoryName: true } },
       brand: { select: { slug: true } },
     },
   });
-  return pairs.map((p) => ({
-    categorySlug: p.category.slug,
-    brandSlug: p.brand.slug,
-  }));
+  // 扁平/特殊类目（<On Sale> 等）不生成组合页：其数据只在自己的类目页展示
+  return pairs
+    .filter((p) => !isFlatCategory(p.category.categoryName, p.category.slug))
+    .map((p) => ({
+      categorySlug: p.category.slug,
+      brandSlug: p.brand.slug,
+    }));
 }
 
 interface PageProps {

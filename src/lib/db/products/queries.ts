@@ -133,7 +133,7 @@ async function getCategoryProductsGroupsByBrandSlugUncached(
 ): Promise<CategoryProductsGroup[]> {
   // 一条查询同时拿到 brandId 与关联类目（嵌套 where 替代先查 brand 再查 links）
   // discontinued 只是标记值：品牌页强制排除（该类目数据仅 /category/discontinued 展示）
-  const links = await prisma.categoryBrand.findMany({
+  const allLinks = await prisma.categoryBrand.findMany({
     where: { brand: { slug: brandSlug, isActive: true }, category: { isActive: true, slug: { not: "discontinued" } } },
     select: {
       brandId: true,
@@ -148,6 +148,11 @@ async function getCategoryProductsGroupsByBrandSlugUncached(
     },
     orderBy: { category: { sortOrder: "asc" } },
   });
+  // 扁平/特殊类目（discontinued、名称含 <>()（）的类目如 <On Sale>）只在自己的类目页展示，
+  // 不进入品牌页/组合页等其他区域；同类目下同品牌同型号与其他类目互不关联、互不覆盖
+  const links = allLinks.filter(
+    (l) => !isFlatCategory(l.category.categoryName, l.category.slug)
+  );
   if (links.length === 0) return [];
 
   // 品牌页维度为"一品牌 × 多类目"，批量版（一类目 × 多品牌）不适用，
