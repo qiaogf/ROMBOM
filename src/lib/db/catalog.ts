@@ -73,7 +73,7 @@ export const getBrandsByCategorySlug = cache(async function getBrandsByCategoryS
 
       if (!category) return [];
 
-      // 扁平/特殊类目（discontinued、名称含 <>()（）如 <On Sale>）只在自己的类目页展示，
+      // 扁平/特殊类目（On Sale（原 discontinued）、名称含 <>()（））只在自己的类目页展示，
       // 不参与类目↔品牌联动，故不返回品牌列表（组合页据此 404）
       if (isFlatCategory(category.categoryName, category.slug)) return [];
 

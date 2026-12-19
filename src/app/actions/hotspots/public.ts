@@ -330,7 +330,7 @@ async function buildHeroHotspotSections(): Promise<PublicHeroSection[]> {
     orderBy: { hid: "asc" },
   });
 
-  // 扁平/特殊类目（<On Sale>、discontinued 等）的报价只在自己的类目页展示，
+  // 扁平/特殊类目（On Sale（原 discontinued）等）的报价只在自己的类目页展示，
   // 不进入首页热点菜单，避免与其他类目同品牌同型号串台
   const allCategories = await prisma.category.findMany({
     where: { isActive: true },

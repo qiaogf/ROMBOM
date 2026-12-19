@@ -28,8 +28,8 @@ export async function getProductGroupBySeries(
         select: { categoryId: true },
       });
 
-      // discontinued 只是标记值：不走类目+品牌联动路径（仅 /category/discontinued 扁平页展示）
-      if (!category || catSlug === "discontinued") return [];
+      // On Sale（原 discontinued）只是标记值：不走类目+品牌联动路径（仅 /category/on-sale 扁平页展示）
+      if (!category || catSlug === FLAT_CATEGORY_SLUG) return [];
 
       const brand = await prisma.brand.findUnique({
         where: { slug: brSlug },
@@ -132,9 +132,9 @@ async function getCategoryProductsGroupsByBrandSlugUncached(
   brandSlug: string
 ): Promise<CategoryProductsGroup[]> {
   // 一条查询同时拿到 brandId 与关联类目（嵌套 where 替代先查 brand 再查 links）
-  // discontinued 只是标记值：品牌页强制排除（该类目数据仅 /category/discontinued 展示）
+  // On Sale（原 discontinued）只是标记值：品牌页强制排除（该类目数据仅在 /category/on-sale 展示）
   const allLinks = await prisma.categoryBrand.findMany({
-    where: { brand: { slug: brandSlug, isActive: true }, category: { isActive: true, slug: { not: "discontinued" } } },
+    where: { brand: { slug: brandSlug, isActive: true }, category: { isActive: true, slug: { not: FLAT_CATEGORY_SLUG } } },
     select: {
       brandId: true,
       category: {
@@ -148,7 +148,7 @@ async function getCategoryProductsGroupsByBrandSlugUncached(
     },
     orderBy: { category: { sortOrder: "asc" } },
   });
-  // 扁平/特殊类目（discontinued、名称含 <>()（）的类目如 <On Sale>）只在自己的类目页展示，
+  // 扁平/特殊类目（On Sale、名称含 <>()（）的类目）只在自己的类目页展示，
   // 不进入品牌页/组合页等其他区域；同类目下同品牌同型号与其他类目互不关联、互不覆盖
   const links = allLinks.filter(
     (l) => !isFlatCategory(l.category.categoryName, l.category.slug)
@@ -181,19 +181,25 @@ async function getCategoryProductsGroupsByBrandSlugUncached(
 }
 
 // ============================================================================
-// 扁平类目：Discontinued + 类目名含圆括号（如 (Cement)）
+// 扁平类目：On Sale（原 discontinued 改名）+ 类目名含括号（如 (Cement) / [Water]）
 //   直接展示公开报价表 ProductPriceTable，所有型号平铺，按 brand→series→model 排序
 //   跳过 CategoryBrand 关联链，适用于停产/行业聚合等"品牌系列停产多年难整理"的场景
 // ============================================================================
 
+/**
+ * 扁平标记类目 slug：`<On Sale>`（原 discontinued 改名而来）。
+ * 该类目数据只在自己的类目页展示，不参与类目↔品牌联动（品牌页/组合页/sitemap 均排除）。
+ */
+export const FLAT_CATEGORY_SLUG = "on-sale";
+
 /** 判断类目是否应走扁平报价表展示路径 */
 export function isFlatCategory(nameOrSlug: string, slug: string): boolean {
-  // 特殊类目格式：`<xxx>` / `(xxx)`（含全角括号），点击跳过系列选择直接展示公开价表
-  return slug === "discontinued" || /[()<>（）]/.test(nameOrSlug);
+  // 标记类目 + 特殊类目格式：`<xxx>` / `(xxx)`（含全角括号），跳过系列选择直接展示公开价表
+  return slug === FLAT_CATEGORY_SLUG || /[()<>（）]/.test(nameOrSlug);
 }
 
 /**
- * 产品页标题/面包屑/SEO 显示用：去掉导航类目名的 <>() 包装（`<Discontinued>` → `Discontinued`）。
+ * 产品页标题/面包屑/SEO 显示用：去掉导航类目名的 <>() 包装（`<On Sale>` → `On Sale`）。
  * 侧边栏导航保留原始名称（含括号），CSV Category 列也仍按导航原名填写。
  */
 export function displayCategoryName(name: string): string {

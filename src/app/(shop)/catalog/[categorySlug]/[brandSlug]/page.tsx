@@ -8,7 +8,7 @@ import {
   getBrandsByCategorySlug,
   getProductGroupBySeries,
 } from "@/lib/db-service";
-import { displayCategoryName, isFlatCategory } from "@/lib/db/products/queries";
+import { displayCategoryName, isFlatCategory, FLAT_CATEGORY_SLUG } from "@/lib/db/products/queries";
 import { prisma } from "@/lib/prisma";
 import { hasCartableModel } from "@/lib/cart-display";
 
@@ -19,8 +19,8 @@ export const revalidate = 3600;
 
 export async function generateStaticParams() {
   const pairs = await prisma.categoryBrand.findMany({
-    // discontinued 只是标记值：不生成 catalog 静态页（仅 /category/discontinued 扁平页展示）
-    where: { category: { slug: { not: "discontinued" } } },
+    // On Sale（原 discontinued）只是标记值：不生成 catalog 静态页（仅 /category/on-sale 扁平页展示）
+    where: { category: { slug: { not: FLAT_CATEGORY_SLUG } } },
     select: {
       category: { select: { slug: true, categoryName: true } },
       brand: { select: { slug: true } },
@@ -63,8 +63,8 @@ export default async function CatalogPage({ params }: PageProps) {
 
   if (!category || !brand) notFound();
 
-  // discontinued 只是标记值：组合页不展示，引导到专属扁平页
-  if (categorySlug === "discontinued") redirect("/category/discontinued");
+  // On Sale（原 discontinued）只是标记值：组合页不展示，引导到专属扁平页
+  if (categorySlug === FLAT_CATEGORY_SLUG) redirect(`/category/${FLAT_CATEGORY_SLUG}`);
 
   // 仅当 CategoryBrand 中存在该品类↔品牌关联时才允许访问组合页
   const linkedBrands = await getBrandsByCategorySlug(categorySlug);

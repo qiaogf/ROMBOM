@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { getBrandBySlug } from "@/lib/db-service";
 import { prisma } from "@/lib/prisma";
 import { isPriceCompareEnabled } from "@/lib/price-compare";
+import { FLAT_CATEGORY_SLUG } from "@/lib/db/products/queries";
 import { ProductPriceTable } from "@/components/ProductPriceTable";
 import type { SeriesGroup, Product } from "@/lib/db-service";
 
@@ -129,7 +130,7 @@ export default async function SeriesDetailPage({ params }: PageProps) {
     // 特殊类目：seriesId=null 的 ModelPrice，按 brandId 过滤
     // 同时过滤 brandId + categoryId（防止多个特殊类目混在一起）
     const catBrandLinks = await prisma.categoryBrand.findMany({
-      where: { brandId: brand.id, category: { slug: { not: "discontinued" } } },
+      where: { brandId: brand.id, category: { slug: { not: FLAT_CATEGORY_SLUG } } },
       select: { categoryId: true },
     });
     const categoryIds = catBrandLinks.map((cb) => cb.categoryId);

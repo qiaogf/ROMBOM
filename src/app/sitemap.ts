@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { prisma } from "@/lib/prisma";
+import { FLAT_CATEGORY_SLUG } from "@/lib/db/products/queries";
 
 const siteUrl = "https://mrobom.com";
 
@@ -17,9 +18,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${siteUrl}/terms`, lastModified: now, changeFrequency: "monthly", priority: 0.3 },
   ];
 
-  // All categories (discontinued 只是标记值：不出现在 sitemap)
+  // All categories (On Sale / 原 discontinued 只是标记值：不出现在 sitemap)
   const categories = await prisma.category.findMany({
-    where: { isActive: true, slug: { not: "discontinued" } },
+    where: { isActive: true, slug: { not: FLAT_CATEGORY_SLUG } },
     select: { slug: true, updatedAt: true },
   });
   const categoryEntries: MetadataRoute.Sitemap = categories.map((c) => ({
@@ -41,9 +42,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
-  // All category-brand catalog pairs (discontinued 只是标记值：不生成组合页)
+  // All category-brand catalog pairs (On Sale / 原 discontinued：不生成组合页)
   const pairs = await prisma.categoryBrand.findMany({
-    where: { category: { slug: { not: "discontinued" } } },
+    where: { category: { slug: { not: FLAT_CATEGORY_SLUG } } },
     select: {
       category: { select: { slug: true, updatedAt: true } },
       brand: { select: { slug: true, updatedAt: true } },
