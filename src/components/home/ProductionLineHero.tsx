@@ -305,6 +305,8 @@ export default function ProductionLineHero({ dbData, alt, loading, fetchPriority
                         const isLink = node.kind === "link";
                         // 售价为 0 的型号：灰底 + 禁止点击（询价）
                         const isDisabled = isLeaf && node.purchasable === false;
+                        // 系列节点：本系列含有可加购型号 → 淡绿底提示可直接加购
+                        const cartableSeries = node.kind === "group" && node.hasPurchasable === true;
                         const active = hoverPath[depth] === node.id;
                         return (
                           <button
@@ -322,7 +324,9 @@ export default function ProductionLineHero({ dbData, alt, loading, fetchPriority
                                 ? "cursor-not-allowed bg-slate-100 text-slate-400"
                                 : active
                                   ? "bg-emerald-100/80 font-semibold text-[#336633]"
-                                  : "text-slate-700 hover:bg-emerald-100/50"
+                                  : cartableSeries
+                                    ? "bg-emerald-50 text-slate-800 hover:bg-emerald-100/60"
+                                    : "text-slate-700 hover:bg-emerald-100/50"
                             }`}
                           >
                             <span className="truncate">{node.label}</span>
@@ -373,6 +377,8 @@ export default function ProductionLineHero({ dbData, alt, loading, fetchPriority
                           const isLeaf = node.kind === "model";
                           // 售价为 0 的型号：灰底 + 禁止点击（询价），不再显示 Inquiry 字样
                           const isDisabled = isLeaf && node.purchasable === false;
+                          // 系列节点：本系列含有可加购型号 → 淡绿底提示可直接加购
+                          const cartableSeries = node.kind === "group" && node.hasPurchasable === true;
                           const active = drawerPath[depth] === node.id;
                           return (
                             <button
@@ -392,7 +398,9 @@ export default function ProductionLineHero({ dbData, alt, loading, fetchPriority
                                   ? "cursor-not-allowed bg-slate-100 text-slate-400"
                                   : active
                                     ? "bg-emerald-100/80 font-semibold text-[#336633]"
-                                    : "text-slate-700 active:bg-emerald-100/60"
+                                    : cartableSeries
+                                      ? "bg-emerald-50 text-slate-800 active:bg-emerald-100/60"
+                                      : "text-slate-700 active:bg-emerald-100/60"
                               }`}
                             >
                               <span className="truncate">{node.label}</span>

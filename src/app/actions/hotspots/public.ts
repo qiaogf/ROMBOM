@@ -38,6 +38,8 @@ export interface PublicMenuNode {
   modelPriceId?: string;
   /** kind=model：是否有可售价格。false（售价为 0）时前台置灰并禁用点击 */
   purchasable?: boolean;
+  /** kind=group 的系列节点：本系列下是否存在可加购型号（售价>0），前台用淡绿底提示 */
+  hasPurchasable?: boolean;
   /** kind=link 时的跳转地址 */
   href?: string;
   children?: PublicMenuNode[];
@@ -198,12 +200,17 @@ function buildGroups(
     }
 
     const seriesNodes = (rows: ModelRow[]): PublicMenuNode[] =>
-      uniqueSorted(rows.map((m) => m.seriesId).filter(Boolean) as string[]).map((sid) => ({
-        id: `s-${sid}`,
-        label: seriesName.get(sid) ?? sid,
-        kind: "group" as const,
-        children: modelNodes(rows.filter((m) => m.seriesId === sid)),
-      }));
+      uniqueSorted(rows.map((m) => m.seriesId).filter(Boolean) as string[]).map((sid) => {
+        const seriesRows = rows.filter((m) => m.seriesId === sid);
+        return {
+          id: `s-${sid}`,
+          label: seriesName.get(sid) ?? sid,
+          kind: "group" as const,
+          // 系列下只要有一个可加购型号（售价>0），前台该系列条目用淡绿底提示
+          hasPurchasable: seriesRows.some((m) => m.sellPrice > 0),
+          children: modelNodes(seriesRows),
+        };
+      });
 
     const seriesOrModelNodes = (rows: ModelRow[]): PublicMenuNode[] =>
       rows.some((m) => Boolean(m.seriesId)) ? seriesNodes(rows) : modelNodes(rows);
