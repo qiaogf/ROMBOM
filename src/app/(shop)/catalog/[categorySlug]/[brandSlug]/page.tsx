@@ -10,6 +10,7 @@ import {
 } from "@/lib/db-service";
 import { displayCategoryName } from "@/lib/db/products/queries";
 import { prisma } from "@/lib/prisma";
+import { hasCartableModel } from "@/lib/cart-display";
 
 const siteUrl = "https://mrobom.com";
 
@@ -137,7 +138,9 @@ export default async function CatalogPage({ params }: PageProps) {
               <Link
                 key={sg.seriesSlug}
                 href={`/brand/${brandSlug}/${sg.seriesSlug}`}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-green-50 hover:border-green-300 hover:text-green-800 transition-colors"
+                className={`inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-slate-700 ${
+                  hasCartableModel(sg.products) ? "bg-green-50" : "bg-white"
+                } border border-slate-200 rounded-md hover:bg-green-50 hover:border-green-300 hover:text-green-800 transition-colors`}
               >
                 <Layers className="w-4 h-4 text-slate-400" />
                 {sg.seriesName}

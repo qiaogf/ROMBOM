@@ -13,6 +13,7 @@ import {
   displayCategoryName,
 } from "@/lib/db/products/queries";
 import { ProductPriceTable } from "@/components/ProductPriceTable";
+import { hasCartableModel } from "@/lib/cart-display";
 
 const siteUrl = "https://mrobom.com";
 
@@ -160,13 +161,15 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
                       )}
                     </div>
 
-                    {/* 系列名称链接 */}
+                    {/* 系列名称链接：有可加购型号的系列底色淡绿 */}
                     <div className="flex flex-wrap gap-2">
                       {group.seriesGroups.map((sg) => (
                         <Link
                           key={sg.seriesSlug}
                           href={`/brand/${group.brand.slug}/${sg.seriesSlug}`}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-green-50 hover:border-green-300 hover:text-green-800 transition-colors"
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 ${
+                            hasCartableModel(sg.products) ? "bg-green-50" : "bg-white"
+                          } border border-slate-200 rounded-md hover:bg-green-50 hover:border-green-300 hover:text-green-800 transition-colors`}
                         >
                           <Layers className="w-3.5 h-3.5 text-slate-400" />
                           {sg.seriesName}

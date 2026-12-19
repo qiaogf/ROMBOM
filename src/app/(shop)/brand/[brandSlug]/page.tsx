@@ -7,6 +7,7 @@ import {
   getCategoryProductsGroupsByBrandSlug,
 } from "@/lib/db-service";
 import { prisma } from "@/lib/prisma";
+import { hasCartableModel } from "@/lib/cart-display";
 
 const siteUrl = "https://mrobom.com";
 
@@ -126,13 +127,15 @@ export default async function BrandPage({ params }: PageProps) {
                   )}
                 </div>
 
-                {/* 仅显示系列名称，点击进入系列详情页查看型号价格 */}
+                {/* 仅显示系列名称，点击进入系列详情页查看型号价格；有可加购型号的系列底色淡绿 */}
                 <div className="flex flex-wrap gap-2">
                   {group.seriesGroups.map((sg) => (
                     <Link
                       key={sg.seriesSlug}
                       href={`/brand/${brandSlug}/${sg.seriesSlug}`}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-green-50 hover:border-green-300 hover:text-green-800 transition-colors"
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 ${
+                        hasCartableModel(sg.products) ? "bg-green-50" : "bg-white"
+                      } border border-slate-200 rounded-md hover:bg-green-50 hover:border-green-300 hover:text-green-800 transition-colors`}
                     >
                       <Layers className="w-3.5 h-3.5 text-slate-400" />
                       {sg.seriesName}

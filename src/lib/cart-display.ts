@@ -21,6 +21,16 @@ export function isPurchasableLeadtime(leadTime: string | null | undefined): bool
 }
 
 /**
+ * 系列是否至少有一个型号可加入购物车：
+ * 有售价（非询价）且非缺货 —— 与 addToCartByModelPrice 的校验口径一致。
+ */
+export function hasCartableModel(
+  products: Array<{ price: number; leadTime: string | null }>
+): boolean {
+  return products.some((p) => p.price > 0 && isPurchasableLeadtime(p.leadTime));
+}
+
+/**
  * 购物车条目展示数据 — 旧 SupplierQuote 路径与新 ModelPrice 路径统一后的扁平形态
  *
  * 设计目的：
