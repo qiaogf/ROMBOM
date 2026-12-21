@@ -1,12 +1,19 @@
-// Product search — keyword search by model/series, returns grouped SeriesGroup[].
+// Product search — keyword search by model / product name / series, returns grouped SeriesGroup[].
+// 数据源为型号业务表（ModelPrice）：型号不再生成 Product（详情页）记录，
+// 因此搜索也以 ModelPrice 为准，保证新导入型号可被检索到。
 
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import type { Product, SeriesGroup } from "../types";
-import { slugify, toNumber } from "../types";
+import { toNumber } from "../types";
+import { pickComparisonRows, resolvePopupFields, isBaseQuoteRow, filterPricedRows } from "./shared";
+import { isPriceCompareEnabled } from "@/lib/price-compare";
+
+/** 单次搜索最多取回的型号行数（防止关键字过宽打爆内存） */
+const MAX_ROWS = 600;
 
 /**
- * 按型号(model)或系列(series)关键词搜索产品，返回按系列分组的 SeriesGroup[]
+ * 按型号(model) / 产品名 / 系列名搜索产品，返回按系列分组的 SeriesGroup[]
  * 用于全局搜索条 → /search?q=xxx 页面渲染价格表
  * Data Cache：tags catalog + 1h 兜底（与目录/品牌/类目页同一失效链路）
  */
@@ -25,73 +32,110 @@ export async function searchProductsByModelOrSeries(
 }
 
 async function searchUncached(trimmed: string): Promise<SeriesGroup[]> {
-
-  const products = await prisma.product.findMany({
-    where: {
-      status: "on_sale",
-      OR: [
-        { model: { contains: trimmed } },
-        { productName: { contains: trimmed } },
-        { series: { contains: trimmed } },
-      ],
-    },
-    include: {
-      supplierQuotes: {
-        where: { isValid: true },
-        orderBy: { sellPrice: "asc" },
+  const [rows, compareEnabled] = await Promise.all([
+    prisma.modelPrice.findMany({
+      where: {
+        isActive: true,
+        status: "on_sale",
+        OR: [
+          { model: { contains: trimmed, mode: "insensitive" } },
+          { productName: { contains: trimmed, mode: "insensitive" } },
+          { series: { seriesName: { contains: trimmed, mode: "insensitive" } } },
+        ],
       },
-    },
-    orderBy: [{ series: "asc" }, { sortOrder: "asc" }],
-  });
+      select: {
+        modelPriceId: true,
+        model: true,
+        productName: true,
+        description: true,
+        unit: true,
+        sellPrice: true,
+        moq: true,
+        condition: true,
+        leadTime: true,
+        quoteKey: true,
+        isWinnerPrice: true,
+        isWinnerLeadTime: true,
+        popupText: true,
+        popupImage: true,
+        popupVideo: true,
+        categoryId: true,
+        brandId: true,
+        supplierId: true,
+        series: { select: { seriesName: true, slug: true } },
+      },
+      orderBy: [{ isWinnerPrice: "desc" }, { sortOrder: "asc" }],
+      take: MAX_ROWS,
+    }),
+    isPriceCompareEnabled(),
+  ]);
 
-  // Product(旧模型) 无 Product Condition 字段，从 ModelPrice（新模型）按 model 批量补充
-  const conditions = await prisma.modelPrice.findMany({
-    where: { model: { in: products.map((p) => p.model) } },
-    select: { model: true, condition: true },
-  });
-  const conditionMap = new Map(conditions.map((c) => [c.model, c.condition]));
+  if (rows.length === 0) return [];
 
-  const seriesMap = new Map<string, Product[]>();
-
-  products.forEach((product) => {
-    const seriesName = product.series || "Other Models";
-    const defaultQuote =
-      product.supplierQuotes && product.supplierQuotes.length > 0
-        ? product.supplierQuotes[0]
-        : null;
-
-    const productData: Product = {
-      id: product.productId,
-      name: product.productName,
-      model: product.model,
-      description: product.description || null,
-      unit: product.unit,
-      price: defaultQuote ? toNumber(defaultQuote.sellPrice) : 0,
-      quoteId: defaultQuote?.quoteId || "",
-      moq: defaultQuote?.moq ?? 1,
-      condition: conditionMap.get(product.model) ?? null,
-      leadTime: defaultQuote?.leadTime ?? null,
-      categoryId: product.categoryId,
-      brandId: product.brandId,
-      seriesName: product.series || null,
-      seriesDesc: null,
-    };
-
-    if (!seriesMap.has(seriesName)) {
-      seriesMap.set(seriesName, []);
+  // 按系列分桶 → 同型号按「货况 + 货期」分行（与报价表展示规则一致）
+  const groupMap = new Map<string, { seriesName: string; seriesSlug: string; byModel: Map<string, typeof rows> }>();
+  for (const row of rows) {
+    const slug = row.series?.slug ?? "";
+    const key = slug || "(Others)";
+    let group = groupMap.get(key);
+    if (!group) {
+      group = { seriesName: row.series?.seriesName ?? "Other Models", seriesSlug: slug, byModel: new Map() };
+      groupMap.set(key, group);
     }
-    seriesMap.get(seriesName)!.push(productData);
-  });
+    const list = group.byModel.get(row.model);
+    if (list) list.push(row);
+    else group.byModel.set(row.model, [row]);
+  }
 
   const seriesGroups: SeriesGroup[] = [];
-  seriesMap.forEach((prods, seriesName) => {
+  for (const group of groupMap.values()) {
+    const products: Product[] = [];
+    for (const modelRows of group.byModel.values()) {
+      const popup = resolvePopupFields(modelRows);
+      // 价格表 0 价行不参与比价，全部为 0 时回退产品表 base 行
+      const priceRows = filterPricedRows(modelRows.filter((row) => !isBaseQuoteRow(row)));
+      const displayRows =
+        compareEnabled && priceRows.length > 0
+          ? pickComparisonRows(priceRows)
+          : modelRows.filter(isBaseQuoteRow);
+      for (const row of displayRows) {
+        products.push({
+          id: row.modelPriceId,
+          quoteId: "",
+          name: row.productName,
+          model: row.model,
+          description: row.description ?? null,
+          unit: row.unit,
+          price: toNumber(row.sellPrice),
+          moq: row.moq,
+          condition: row.condition ?? null,
+          leadTime: row.leadTime,
+          categoryId: row.categoryId,
+          brandId: row.brandId ?? row.supplierId ?? "",
+          seriesName: group.seriesName,
+          seriesDesc: null,
+          priceTag:
+            row.isWinnerPrice && row.isWinnerLeadTime
+              ? "both"
+              : row.isWinnerPrice
+                ? "lowest"
+                : row.isWinnerLeadTime
+                  ? "fastest"
+                  : undefined,
+          popupText: popup.popupText,
+          popupImage: popup.popupImage,
+          popupVideo: popup.popupVideo,
+        });
+      }
+    }
+    if (products.length === 0) continue;
     seriesGroups.push({
-      seriesName,
-      seriesSlug: slugify(seriesName),
+      seriesName: group.seriesName,
+      seriesSlug: group.seriesSlug,
       seriesDesc: null,
-      products: prods,
+      products,
     });
-  });
+  }
 
   return seriesGroups;
 }

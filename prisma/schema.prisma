@@ -195,6 +195,9 @@ model ImportBatchItem {
   weightUnit    String?      // 重量单位
   batteryAttributes String?  // 电池属性
   datasheetLink String?      // 数据手册链接
+  popupText     String?      // 弹窗文字
+  popupImage    String?      // 弹窗图片链接
+  popupVideo    String?      // 弹窗视频链接
   brandName     String?      // 品牌名称（CSV 填写，冗余于 series.brand）
   leadTime      String?      // Leadtime（统一字段：In Stock / Out of Stock / 交期文本）
   selfOrder     Boolean     @default(false) // 行级 Self：true = 该型号客户可自助下单
@@ -344,6 +347,9 @@ model ModelPrice {
   weightUnit   String?         // 重量单位
   batteryAttributes String?    // 电池属性
   datasheetLink String?        // 数据手册链接
+  popupText    String?         // 弹窗文字（价格表非空时覆盖产品表同型号）
+  popupImage   String?         // 弹窗图片链接
+  popupVideo   String?         // 弹窗视频链接
   brandName    String?         // 品牌名称（CSV 填写，冗余于 series.brand）
   leadTime     String?         // Leadtime（统一字段：In Stock / Out of Stock / 交期文本）
   selfOrder    Boolean         @default(false) // 型号级 Self：true = 客户可自助下单结算

@@ -11,8 +11,8 @@ import { hasCartableModel } from "@/lib/cart-display";
 
 const siteUrl = "https://mrobom.com";
 
-// Brand pages change infrequently — ISR every hour.
-export const revalidate = 3600;
+// Brand pages change infrequently — ISR daily (降低爬虫触发重生成带来的库压力).
+export const revalidate = 86400;
 
 export async function generateStaticParams() {
   const brands = await prisma.brand.findMany({

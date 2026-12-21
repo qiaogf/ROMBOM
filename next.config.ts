@@ -64,6 +64,15 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  async redirects() {
+    return [
+      // 旧扁平类目 slug（discontinued）已改名为 on-sale（FLAT_CATEGORY_SLUG），
+      // 历史外链/收录 URL 永久 301 到新地址，避免 GSC 报 404。
+      { source: "/category/discontinued", destination: "/category/on-sale", permanent: true },
+      { source: "/catalog/discontinued", destination: "/category/on-sale", permanent: true },
+      { source: "/catalog/discontinued/:brand", destination: "/category/on-sale", permanent: true },
+    ];
+  },
   async rewrites() {
     return [];
   },

@@ -8,31 +8,28 @@ import {
   getBrandsByCategorySlug,
   getProductGroupBySeries,
 } from "@/lib/db-service";
-import { displayCategoryName, isFlatCategory, FLAT_CATEGORY_SLUG } from "@/lib/db/products/queries";
+import { displayCategoryName } from "@/lib/db/products/queries";
 import { prisma } from "@/lib/prisma";
 import { hasCartableModel } from "@/lib/cart-display";
 
 const siteUrl = "https://mrobom.com";
 
-// Catalog pages change infrequently — ISR every hour.
-export const revalidate = 3600;
+// Catalog pages change infrequently — ISR daily (降低爬虫触发重生成带来的库压力).
+export const revalidate = 86400;
 
 export async function generateStaticParams() {
   const pairs = await prisma.categoryBrand.findMany({
-    // On Sale（原 discontinued）只是标记值：不生成 catalog 静态页（仅 /category/on-sale 扁平页展示）
-    where: { category: { slug: { not: FLAT_CATEGORY_SLUG } } },
+    // discontinued 只是标记值：不生成 catalog 静态页（仅 /category/discontinued 扁平页展示）
+    where: { category: { slug: { not: "discontinued" } } },
     select: {
-      category: { select: { slug: true, categoryName: true } },
+      category: { select: { slug: true } },
       brand: { select: { slug: true } },
     },
   });
-  // 扁平/特殊类目（<On Sale> 等）不生成组合页：其数据只在自己的类目页展示
-  return pairs
-    .filter((p) => !isFlatCategory(p.category.categoryName, p.category.slug))
-    .map((p) => ({
-      categorySlug: p.category.slug,
-      brandSlug: p.brand.slug,
-    }));
+  return pairs.map((p) => ({
+    categorySlug: p.category.slug,
+    brandSlug: p.brand.slug,
+  }));
 }
 
 interface PageProps {
@@ -63,8 +60,8 @@ export default async function CatalogPage({ params }: PageProps) {
 
   if (!category || !brand) notFound();
 
-  // On Sale（原 discontinued）只是标记值：组合页不展示，引导到专属扁平页
-  if (categorySlug === FLAT_CATEGORY_SLUG) redirect(`/category/${FLAT_CATEGORY_SLUG}`);
+  // discontinued 只是标记值：组合页不展示，引导到专属扁平页
+  if (categorySlug === "discontinued") redirect("/category/discontinued");
 
   // 仅当 CategoryBrand 中存在该品类↔品牌关联时才允许访问组合页
   const linkedBrands = await getBrandsByCategorySlug(categorySlug);

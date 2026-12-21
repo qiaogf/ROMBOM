@@ -13,11 +13,10 @@ import {
 
 export const dynamic = "force-dynamic";
 
-// Model Prices 模板（7 列）：首列必须为 Category，且与前台导航分类名称完全一致；
+// Model Prices 模板：与运营提供的 Excel 模板保持一致（10 列，仅表头）。
+// 首列必须为 Category，且与前台导航分类名称完全一致；
 // 复合唯一键 = Category + Model（同型号跨分类为独立报价）。Leadtime 合并库存状态（In stock / 货期文本 / Out of stock）
-const PRICE_TEMPLATE_CSV = `Category,Brand,Series,Model,UnitPrice,Condition,Leadtime
-Control,Siemens,S7-1200,6ES7214-1AG40-0XB0,128.00,New Original,In stock
-Control,Siemens,S7-1500,6ES7511-1AK02-0AB0,455.00,New Original,2-3 weeks`;
+const TEMPLATE_XLSX = "/templates/price-import-template.xlsx";
 
 function toStr(value: string | string[] | undefined): string | undefined {
   if (value === undefined) return undefined;
@@ -39,8 +38,8 @@ export default async function ModelPriceListPage({
   const detail = batchId ? await getBatchDetailViewData(batchId) : null;
   if (batchId && !detail) redirect("/admin/model-price");
 
-  // 左栏数据（常驻）：价格批次列表 + 上传表单系列选项
-  const { listBatches, seriesOptions } = await getListViewData();
+  // 左栏数据（常驻）：价格批次列表
+  const { listBatches } = await getListViewData();
 
   return (
     <div className="h-full">
@@ -52,15 +51,14 @@ export default async function ModelPriceListPage({
           <div className="shrink-0 bg-white border border-slate-200 rounded-lg p-3">
             <ImportFormBase
               batchType="price"
-              seriesOptions={seriesOptions}
               title="Upload Price File"
               headerActions={
                 <>
                   {/* Run Compare 全局开关：ON=价格表 Confirm 后参与比价展示；OFF=前台全部读产品表 Unit Price */}
                   <PriceCompareButton initialEnabled={await isPriceCompareEnabled()} />
                   <a
-                    href={`data:text/csv;charset=utf-8,${encodeURIComponent(PRICE_TEMPLATE_CSV)}`}
-                    download="model-price-template.csv"
+                    href={TEMPLATE_XLSX}
+                    download="price-import-template.xlsx"
                     className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-green-700 border border-green-300 rounded-md hover:bg-green-50"
                   >
                     <Download className="w-3 h-3" />

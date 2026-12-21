@@ -18,11 +18,9 @@
 
 import { readFile } from "fs/promises";
 import path from "path";
-import sharp from "sharp";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/../prisma/generated/client";
 import { buildSectionAnchors } from "@/lib/section-anchor";
-import { isFlatCategory } from "@/lib/db/products/queries";
 import { unstable_cache } from "next/cache";
 
 export interface PublicRect {
@@ -73,6 +71,34 @@ export interface PublicHeroSection {
 // Helpers
 // =================================================================
 
+/** sharp 懒加载的等待上限：超时即视为不可用，直接放弃模糊占位 */
+const SHARP_LOAD_TIMEOUT_MS = 1000;
+/** 仅声明本文件用到的 sharp 能力，避免依赖其 export= 类型的互操作细节 */
+type SharpFactory = (input: Buffer) => {
+  resize: (opts: { width: number; withoutEnlargement: boolean }) => {
+    webp: (opts: { quality: number }) => { toBuffer: () => Promise<Buffer> };
+  };
+};
+/** 进程级缓存：只在首次需要时尝试加载一次（失败也不重复尝试） */
+let sharpLoader: Promise<SharpFactory | null> | null = null;
+
+function loadSharp(): Promise<SharpFactory | null> {
+  if (!sharpLoader) {
+    sharpLoader = import("sharp")
+      .then((m) => (m as unknown as { default: SharpFactory }).default ?? (m as unknown as SharpFactory))
+      .catch(() => null);
+  }
+  return sharpLoader;
+}
+
+/** Promise 超时兜底：超时返回 null，避免原生模块解析阻塞整页渲染 */
+function withTimeout<T>(promise: Promise<T | null>, ms: number): Promise<T | null> {
+  return Promise.race([
+    promise,
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), ms)),
+  ]);
+}
+
 /**
  * 生成 8px 宽的模糊预览 data URL：图片在懒加载完成前先显示模糊轮廓，
  * 消除首访滚动到首屏外图片时的"延迟感"。仅 ~200 字节内联，不影响 HTML 体积。
@@ -80,6 +106,10 @@ export interface PublicHeroSection {
  */
 async function buildBlurDataURL(imagePath: string): Promise<string | null> {
   try {
+    // 动态引入 sharp：原生模块在 Turbopack dev 下可能解析失败或长时间阻塞，
+    // 这里加超时兜底，失败即降级为无模糊占位（placeholder="empty"），不拖慢首页渲染
+    const sharp = await withTimeout(loadSharp(), SHARP_LOAD_TIMEOUT_MS);
+    if (!sharp) return null;
     const rel = imagePath.split("?")[0];
     // /uploads/... 映射到运行时上传目录；/images/... 映射到 standalone 的 public
     const abs = rel.startsWith("/uploads/")
@@ -330,18 +360,6 @@ async function buildHeroHotspotSections(): Promise<PublicHeroSection[]> {
     orderBy: { hid: "asc" },
   });
 
-  // 扁平/特殊类目（On Sale（原 discontinued）等）的报价只在自己的类目页展示，
-  // 不进入首页热点菜单，避免与其他类目同品牌同型号串台
-  const allCategories = await prisma.category.findMany({
-    where: { isActive: true },
-    select: { categoryId: true, categoryName: true, slug: true },
-  });
-  const specialCategoryIds = new Set(
-    allCategories
-      .filter((c) => isFlatCategory(c.categoryName, c.slug))
-      .map((c) => c.categoryId)
-  );
-
   const hotspotsByImage = new Map<string, HotspotWithSelection[]>();
   for (const h of hotspots) {
     const list = hotspotsByImage.get(h.imageId);
@@ -405,12 +423,10 @@ async function buildHeroHotspotSections(): Promise<PublicHeroSection[]> {
       })
     : [];
 
-  // base 行强制保留；价格行只保留与产品表精确匹配的组合；
-  // 特殊类目（<On Sale> 等）的行剔除——只在其类目页展示
+  // base 行强制保留；价格行只保留与产品表精确匹配的组合
   const rowsById = new Map([...baseRows, ...candidateRows].map((r) => [r.modelPriceId, r]));
   const allModels: ModelRow[] = [...rowsById.values()]
     .filter((r) => pairKeys.has(pairKey(r)))
-    .filter((r) => !specialCategoryIds.has(r.categoryId))
     .map((r) => {
       const base = baseByPair.get(pairKey(r));
       return {

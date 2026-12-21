@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { Tag } from "lucide-react";
 import ProductionLineHero from "@/components/home/ProductionLineHero";
+import { ProductPriceTable } from "@/components/ProductPriceTable";
 import { MarkdownBody } from "@/components/markdown/MarkdownBody";
 import { getHeroHotspotSections } from "@/app/actions/hotspots/public";
+import { getFlatPriceTableGroupsByCategorySlug } from "@/lib/db/products/queries";
 import { getPage } from "@/lib/content";
 
 const homeTitle = "MROBOM | Industrial MRO Spare Parts, BOM & Custom Components";
@@ -46,9 +50,11 @@ export const dynamic = "force-dynamic";
 
 export default async function RootPage() {
   // Load all online hotspot images (ordered by upload time) + editable homepage intro
-  const [heroSections, homepage] = await Promise.all([
+  const [heroSections, homepage, onSaleGroups] = await Promise.all([
     getHeroHotspotSections(),
     getPage("homepage"),
+    // On Sale 专区数据：独立类目（多品牌、无系列），与常规类目数据互不影响
+    getFlatPriceTableGroupsByCategorySlug("on-sale"),
   ]);
 
   // 首页锚导航：Markdown 中若已写 `[..](#section-..)` 链接则以其为准，
@@ -173,6 +179,32 @@ export default async function RootPage() {
               </h1>
             </div>
           </div>
+        )}
+
+        {/* On Sale 专区：独立于常规类目展示（多品牌、无系列），无数据时不渲染 */}
+        {onSaleGroups.length > 0 && (
+          <section id="on-sale" aria-labelledby="on-sale-title" className="scroll-mt-4">
+            <div className="mb-2 flex items-baseline justify-between">
+              <h2
+                id="on-sale-title"
+                className="flex items-center gap-1.5 text-sm font-semibold text-green-800"
+              >
+                <Tag className="h-4 w-4" />
+                On Sale
+              </h2>
+              <Link
+                href="/category/on-sale"
+                className="text-[11px] font-medium text-green-700 hover:underline"
+              >
+                View all on-sale models
+              </Link>
+            </div>
+            <ProductPriceTable
+              seriesGroups={onSaleGroups}
+              showSeriesHeader={true}
+              stickyOffset={0}
+            />
+          </section>
         )}
       </div>
     </div>

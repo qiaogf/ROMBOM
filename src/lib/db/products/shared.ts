@@ -41,6 +41,66 @@ const productInfoSelect = {
 type SeriesRow = Prisma.SeriesGetPayload<{ select: typeof seriesSelect }>;
 type ProductInfoRow = Prisma.ProductGetPayload<{ select: typeof productInfoSelect }>;
 
+// ---------- 展示行收敛 / 弹窗字段（系列页与扁平类目页共用） ----------
+
+/** 报价行最小形状：只看比价与弹窗需要的字段 */
+interface ComparisonRowShape {
+  quoteKey: string | null;
+  condition: string | null;
+  leadTime: string | null;
+  sellPrice: { toNumber: () => number } | string | number;
+  isWinnerPrice: boolean;
+  isWinnerLeadTime: boolean;
+  popupText: string | null;
+  popupImage: string | null;
+  popupVideo: string | null;
+}
+
+/** 产品表属性行（quoteKey 前缀 base|）与价格表报价行的区分 */
+export function isBaseQuoteRow(row: { quoteKey: string | null }): boolean {
+  return (row.quoteKey || "").startsWith("base|");
+}
+
+/**
+ * 同一型号按「货况 + 货期」分行比价：每个组合只保留最低价的那一行
+ * （多个价格表 / 多个供应商的同组合报价合并为一行）。
+ */
+export function pickComparisonRows<T extends ComparisonRowShape>(rows: T[]): T[] {
+  const byCombo = new Map<string, T>();
+  for (const row of rows) {
+    const key = `${(row.condition ?? "").trim().toLowerCase()}|${(row.leadTime ?? "").trim().toLowerCase()}`;
+    const prev = byCombo.get(key);
+    if (!prev || toNumber(row.sellPrice) < toNumber(prev.sellPrice)) byCombo.set(key, row);
+  }
+  return [...byCombo.values()];
+}
+
+/**
+ * 剔除价格为 0 的价格表行：0 价视作「未报价」，不能参与比价，
+ * 否则会被误判为同货况 / 同交期下的最低价，把真实报价挤掉。
+ * 全为 0 价时返回空数组，调用方回退到产品表 base 行价格（询价）。
+ */
+export function filterPricedRows<T extends ComparisonRowShape>(rows: T[]): T[] {
+  return rows.filter((row) => toNumber(row.sellPrice) > 0);
+}
+
+/** 弹窗三列：价格表行非空字段优先（覆盖产品表同型号），逐字段独立回退产品表 base 行 */
+export function resolvePopupFields(rows: ComparisonRowShape[]): {
+  popupText: string | null;
+  popupImage: string | null;
+  popupVideo: string | null;
+} {
+  const baseRow = rows.find(isBaseQuoteRow) ?? null;
+  const priceRows = rows.filter((row) => !isBaseQuoteRow(row));
+  const pick = (field: "popupText" | "popupImage" | "popupVideo") =>
+    priceRows.map((row) => row[field]).find((v): v is string => Boolean(v)) ?? baseRow?.[field] ?? null;
+  return {
+    popupText: pick("popupText"),
+    popupImage: pick("popupImage"),
+    popupVideo: pick("popupVideo"),
+  };
+}
+
 /**
  * 纯内存分组：将一个 (categoryId, brandId) 组合的查询结果合并为系列分组。
  * 无 DB 访问，供单组合版与多品牌批量版共用。
@@ -104,9 +164,9 @@ function buildSeriesGroups(
     // 收集已展示的 model，避免同一型号在本组内重复输出
     const existingModels = new Set(groups[index].products.map((p) => p.model));
 
-    // 同一 model 可能有多条 mp（产品表 base 行 + 价格表 winner 行）：
-    //   有 winner 行 → 只显示 winner（最低价 + 最快交期可各一行）
-    //   无 winner 行 → 显示 sellPrice > 0 的 base 行（产品表 Unit Price）
+    // 同一 model 可能有多条 mp（产品表 base 行 + 价格表报价行）：
+    //   比价开启且有价格表行 → 按「货况 + 货期」分行展示（同组合取最低价，多价格表比价）
+    //   否则 → 显示产品表 base 行（Unit Price，0 价保留为询价）
     //   都没有 → 跳过该 model
     const mpByModel = new Map<string, typeof row.modelPrices>();
     for (const mp of row.modelPrices) {
@@ -118,34 +178,21 @@ function buildSeriesGroups(
       // 同一分组内该 model 已输出过（来自前一条 seriesRow），跳过避免重复
       if (existingModels.has(model)) continue;
 
+      // 弹窗三列：价格表非空覆盖产品表同型号（逐字段回退）
+      const popup = resolvePopupFields(mps);
+
       let displayMps: typeof mps;
       if (!compareEnabled) {
-        // Run Compare 停止状态：不加载比价价格，只取产品表 base 行（quoteKey 前缀 base|）的 Unit Price；
-        // 价格表行（winner 或非 winner）一律不参与展示。价格为 0 也保留，前台展示为询价。
-        displayMps = mps.filter((mp) => (mp.quoteKey || "").startsWith("base|"));
+        // Run Compare 停止状态：只取产品表 base 行（quoteKey 前缀 base|）的 Unit Price；
+        // 价格表行一律不参与展示。价格为 0 也保留，前台展示为询价。
+        displayMps = mps.filter(isBaseQuoteRow);
       } else {
-        const winnerMps = mps.filter((mp) => mp.isWinnerPrice || mp.isWinnerLeadTime);
-        if (winnerMps.length > 0) {
-          // 有价格表上线 → 只展示比价优胜行（最低价 / 最快交期）
-          displayMps = winnerMps;
-        } else {
-          // 无优胜行：优先取有价的价格表行（单个价格表上线、比价尚未运行时），
-          // 否则回退产品表 base 行（0 价同样保留，展示为询价）
-          const pricedTableRows = mps.filter(
-            (mp) => !(mp.quoteKey || "").startsWith("base|") && toNumber(mp.sellPrice) > 0
-          );
-          if (pricedTableRows.length > 0) {
-            displayMps = [
-              pricedTableRows.reduce((lo, cur) =>
-                toNumber(cur.sellPrice) < toNumber(lo.sellPrice) ? cur : lo
-              ),
-            ];
-          } else {
-            displayMps = mps.filter((mp) => (mp.quoteKey || "").startsWith("base|"));
-          }
-        }
+        // 价格表上线后覆盖产品表的价格 / 货况 / 货期：剔除 0 价行后按货况+交期分行比价；
+        // 价格表全为 0 价时视为无有效报价，回退产品表 base 行 Unit Price
+        const priceRows = filterPricedRows(mps.filter((mp) => !isBaseQuoteRow(mp)));
+        displayMps = priceRows.length > 0 ? pickComparisonRows(priceRows) : mps.filter(isBaseQuoteRow);
       }
-      // 兜底：既无优胜行、无有价价格表行，也无产品表 base 行时，取一条有价行
+      // 兜底：既无价格表行也无产品表 base 行时，取一条有价行
       if (displayMps.length === 0) {
         displayMps = mps.filter((mp) => toNumber(mp.sellPrice) > 0).slice(0, 1);
       }
@@ -159,8 +206,7 @@ function buildSeriesGroups(
           model: mp.model,
           description: info?.description || mp.description,
           unit: mp.unit,
-          // 优胜行展示该行自身成交价（最低价行 / 最快交期行各一行）；
-          // 无 winner 时显示产品表 base 行的 sellPrice（Unit Price）
+          // 每行展示该行自身成交价（同型号不同货况/货期各自比价）
           price: toNumber(mp.sellPrice),
           // 新模型暂无 SupplierQuote，quoteId 留空 → 前端加购按钮自动禁用
           quoteId: "",
@@ -179,6 +225,9 @@ function buildSeriesGroups(
                 : mp.isWinnerLeadTime
                   ? "fastest"
                   : undefined,
+          popupText: popup.popupText,
+          popupImage: popup.popupImage,
+          popupVideo: popup.popupVideo,
         });
       }
     }

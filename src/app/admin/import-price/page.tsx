@@ -9,9 +9,8 @@ import { toStr } from "@/lib/search-params";
 
 export const dynamic = "force-dynamic";
 
-const TEMPLATE_CSV = `Category,Brand,Series,Product,Model,Unit Price,Condition,Leadtime,MOQ,Description,Origin,Certifications,Length,Width,Height,Diameter,Dimension Unit,Weight,Packing Weight,Weight Unit,Battery Attributes,Datasheet Link
-PLC,Siemens,S7-1200,CPU 1214C,6ES7214-1AG40-0XB0,285.00,New,In Stock,1,CPU 1214C DC/DC/DC,Germany,CE/UL,110,100,75,,mm,0.5,0.6,kg,,https://example.com/datasheet.pdf
-PLC,Siemens,S7-1500,CPU 1511C,6ES7511-1AK02-0AB0,420.00,New,In Stock,1,CPU 1511C PN,Germany,CE/UL,120,95,80,,mm,0.6,0.7,kg,,https://example.com/datasheet2.pdf`;
+// 产品表上传模板：与运营提供的 Excel 模板保持一致（25 列，仅表头，无示例行）
+const TEMPLATE_XLSX = "/templates/product-import-template.xlsx";
 
 export default async function AdminImportPricePage({
   searchParams,
@@ -24,8 +23,8 @@ export default async function AdminImportPricePage({
   const sp = await searchParams;
   const batchId = toStr(sp.batch);
 
-  // 左栏：product_info 批次列表 + 系列选项（始终加载）
-  const { listBatches, seriesOptions } = await getListData();
+  // 左栏：product_info 批次列表（始终加载）
+  const { listBatches } = await getListData();
 
   // 右栏：选中文件的具体内容
   const detail = batchId ? await getDetailData(batchId) : null;
@@ -41,12 +40,11 @@ export default async function AdminImportPricePage({
           <div className="shrink-0 bg-white border border-slate-200 rounded-lg p-3">
             <ImportFormBase
               batchType="product_info"
-              seriesOptions={seriesOptions}
               title="Upload Products File"
               headerActions={
                 <a
-                  href={`data:text/csv;charset=utf-8,${encodeURIComponent(TEMPLATE_CSV)}`}
-                  download="product-import-template.csv"
+                  href={TEMPLATE_XLSX}
+                  download="product-import-template.xlsx"
                   className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-green-700 border border-green-300 rounded-md hover:bg-green-50"
                 >
                   <Download className="w-3 h-3" />

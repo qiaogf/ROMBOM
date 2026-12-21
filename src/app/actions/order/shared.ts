@@ -2,6 +2,9 @@
 // Imported by both queries.ts and mutations.ts.
 
 import type { SalesOrder, SalesOrderItem, ModelPrice } from "@/../prisma/generated/client";
+import { toNumber, serializeDecimals } from "@/lib/db/types";
+
+export { toNumber, serializeDecimals };
 
 export interface OrderActionResult {
   success: boolean;
@@ -30,32 +33,3 @@ export interface CreateOrderData {
   payTax?: boolean;
 }
 
-function toNumber(value: unknown): number {
-  if (value === null || value === undefined) return 0;
-  if (typeof value === "number") return value;
-  if (typeof value === "string") return parseFloat(value) || 0;
-  return Number(value) || 0;
-}
-
-/** 递归将 Prisma Decimal 对象转为 number，以便安全传给客户端组件 */
-function serializeDecimals<T>(obj: T): T {
-  if (obj === null || obj === undefined) return obj;
-  if (obj instanceof Date) return obj;
-  const objAny = obj as unknown as { toNumber?: () => number };
-  if (typeof objAny.toNumber === "function") {
-    return objAny.toNumber() as unknown as T;
-  }
-  if (Array.isArray(obj)) {
-    return obj.map((item) => serializeDecimals(item)) as unknown as T;
-  }
-  if (typeof obj === "object") {
-    const result: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(obj as unknown as Record<string, unknown>)) {
-      result[key] = serializeDecimals(value);
-    }
-    return result as T;
-  }
-  return obj;
-}
-
-export { toNumber, serializeDecimals };

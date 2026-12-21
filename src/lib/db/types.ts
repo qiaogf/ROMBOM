@@ -37,6 +37,12 @@ export interface Product {
   seriesDesc: string | null;
   /** 比价优胜标记：lowest=最低价 / fastest=最快交期 / both=同一行双优胜 */
   priceTag?: "lowest" | "fastest" | "both" | null;
+  /** 弹窗文字（价格表非空时覆盖产品表同型号）；三项全空则前台不展示弹窗 */
+  popupText?: string | null;
+  /** 弹窗图片链接 */
+  popupImage?: string | null;
+  /** 弹窗视频链接 */
+  popupVideo?: string | null;
 }
 
 export interface SeriesGroup {
@@ -72,4 +78,25 @@ export function toNumber(value: { toNumber: () => number } | string | number | n
   if (typeof value === "string") return parseFloat(value) || 0;
   if (typeof value.toNumber === "function") return value.toNumber();
   return 0;
+}
+
+/** 递归将 Prisma Decimal 转为 number，避免服务端→客户端序列化报错 */
+export function serializeDecimals<T>(obj: T): T {
+  if (obj === null || obj === undefined) return obj;
+  if (obj instanceof Date) return obj;
+  const objAny = obj as unknown as { toNumber?: () => number };
+  if (typeof objAny.toNumber === "function") {
+    return objAny.toNumber() as unknown as T;
+  }
+  if (Array.isArray(obj)) {
+    return obj.map((item) => serializeDecimals(item)) as unknown as T;
+  }
+  if (typeof obj === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(obj as unknown as Record<string, unknown>)) {
+      result[key] = serializeDecimals(value);
+    }
+    return result as T;
+  }
+  return obj;
 }

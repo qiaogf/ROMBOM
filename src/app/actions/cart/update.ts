@@ -4,12 +4,12 @@
 
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
+import { serializeDecimals } from "@/lib/db/types";
 import type { CartActionResult } from "./types";
 import {
   validateItemId,
   validateQuantity,
   calcTotals,
-  serializeCartDecimals,
   reloadCartInTx,
 } from "./shared";
 
@@ -63,7 +63,7 @@ export async function updateCartItem(itemId: string, quantity: number): Promise<
       return {
         success: true,
         message: "Cart updated",
-        cart: serializeCartDecimals(updatedCart),
+        cart: serializeDecimals(updatedCart),
         totalQuantity,
         totalAmount,
       };

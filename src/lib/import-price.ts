@@ -92,6 +92,10 @@ const HEADER_ALIASES: Record<string, string[]> = {
   unit: ["unit", "uom", "单位", "计量单位"],
   stockstatus: ["stockstatus", "status", "stock", "货况", "库存状态", "货况选项"],
   leadtime: ["leadtime", "deliverytime", "delivery", "货期", "交期", "交货期"],
+  // 弹窗三列：产品表与价格表模板共用；价格表非空时覆盖产品表同型号
+  popuptext: ["popuptext", "popup", "弹窗文字", "弹窗内容", "弹窗"],
+  popupimage: ["popupimage", "popupimg", "弹窗图片", "弹窗图片链接"],
+  popupvideo: ["popupvideo", "弹窗视频", "弹窗视频链接"],
 };
 
 /** Normalize header text: lowercase + strip whitespace/underscores/punct. */

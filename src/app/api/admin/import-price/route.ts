@@ -152,6 +152,29 @@ export async function POST(request: Request) {
   const priceQuoteIndex = new Map<string, StagedQuote>(); // baseKey(category|model|condition) -> 已暂存报价
   let mergedCount = 0;
 
+  // 产品表同型号去重（有价优先）：先扫描出每个型号应保留的行号。
+  // 「同型号保留有价格的记录、覆盖无价格的记录」，保证一个型号只暂存一条产品基础记录。
+  const preferredRowByModelKey = new Map<string, number>();
+  if (batchType === "product_info") {
+    const pricedKeys = new Set<string>();
+    for (let r = 1; r < rows.length; r++) {
+      const model = (rows[r][idx["model"]] ?? "").trim();
+      if (!model) continue;
+      const key = normQuoteText(model);
+      const costRaw = (rows[r][idx["costprice"]] ?? "").trim() || (rows[r][idx["unitprice"]] ?? "").trim();
+      const sellRaw = (rows[r][idx["sellprice"]] ?? "").trim() || costRaw;
+      const priced = Number(costRaw) > 0 || Number(sellRaw) > 0;
+      if (!preferredRowByModelKey.has(key)) {
+        preferredRowByModelKey.set(key, r);
+        if (priced) pricedKeys.add(key);
+      } else if (priced && !pricedKeys.has(key)) {
+        // 后到的有价行替换先到的无价行
+        preferredRowByModelKey.set(key, r);
+        pricedKeys.add(key);
+      }
+    }
+  }
+
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
     const rowNumber = r + 1;
@@ -184,6 +207,10 @@ export async function POST(request: Request) {
     const weightUnit = (row[idx["weightunit"]] ?? "").trim() || null;
     const batteryAttributes = (row[idx["batteryattributes"]] ?? "").trim() || null;
     const datasheetLink = (row[idx["datasheetlink"]] ?? "").trim() || null;
+    // 弹窗三列：文字直接填写，图片/视频填链接；均为空时前台不展示弹窗模块
+    const popupText = (row[idx["popuptext"]] ?? "").trim() || null;
+    const popupImage = (row[idx["popupimage"]] ?? "").trim() || null;
+    const popupVideo = (row[idx["popupvideo"]] ?? "").trim() || null;
     let rowBrandName = (row[idx["brandname"]] ?? "").trim() || null;
     const categoryStr = (row[idx["category"]] ?? "").trim() || null;
     const length = lengthRaw ? toDecimal(lengthRaw) : null;
@@ -276,12 +303,20 @@ export async function POST(request: Request) {
       continue;
     }
 
-    // 同一批次内 slug 唯一：仅 product_info 批次按 slug 去重
+    // 同一批次内同一型号只暂存一条产品基础记录：有价格的记录优先，
+    // 无价格行遇到同型号有价行时直接让位（不暂存、不计错误）
     // （price 批次同型号不同 Condition/供应商 合法，改由下方 dedupeKey 合并）
-    if (batchType === "product_info" && seenSlugs.has(slug)) {
-      failureCount++;
-      errors.push({ row: rowNumber, message: `Duplicate model "${model}" within the same file — slug "${slug}" already staged.` });
-      continue;
+    if (batchType === "product_info") {
+      const preferredRow = preferredRowByModelKey.get(normQuoteText(model));
+      if (preferredRow !== undefined && preferredRow !== r) {
+        mergedCount++;
+        continue;
+      }
+      if (seenSlugs.has(slug)) {
+        failureCount++;
+        errors.push({ row: rowNumber, message: `Duplicate model "${model}" within the same file — slug "${slug}" already staged.` });
+        continue;
+      }
     }
 
     // 解析价格（可选，无价格时暂存为 0；确认上线时根据 sellPrice>0 决定是否创建 ModelPrice）
@@ -374,6 +409,9 @@ export async function POST(request: Request) {
           weightUnit,
           batteryAttributes,
           datasheetLink,
+          popupText,
+          popupImage,
+          popupVideo,
           brandName: rowBrandName,
           unit,
           costPrice: costPrice ?? 0,

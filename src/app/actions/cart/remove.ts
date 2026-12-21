@@ -4,11 +4,11 @@
 
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserId } from "@/lib/auth";
+import { serializeDecimals } from "@/lib/db/types";
 import type { CartActionResult } from "./types";
 import {
   validateItemId,
   calcTotals,
-  serializeCartDecimals,
   reloadCartInTx,
 } from "./shared";
 
@@ -56,7 +56,7 @@ export async function removeFromCart(itemId: string): Promise<CartActionResult> 
       return {
         success: true,
         message: remainingCount === 0 ? "Item removed. Your cart is now empty." : "Item removed from cart",
-        cart: serializeCartDecimals(updatedCart),
+        cart: serializeDecimals(updatedCart),
         totalQuantity,
         totalAmount,
       };

@@ -18,10 +18,9 @@ import {
 import { ImportForm } from "./ImportForm";
 import { deleteSupplierImportBatch } from "@/app/actions/supplierActions";
 
-// 与 Admin Price 模板一致的 6 列格式；Stock Status 由 Leadtime 文本推导，MOQ 默认 1
-const TEMPLATE_CSV = `Brand,Series,Model,Price,Condition,Leadtime
-Siemens,S7-1200,6ES7214-1AG40-0XB0,128.00,New Original,In stock
-Siemens,S7-1500,6ES7511-1AK02-0AB0,455.00,New Original,2-3 weeks`;
+// 与 Admin 价格表模板同版式（xlsx，仅表头）：6 列 = 供应商上传实际生效字段；
+// Stock Status 由 Leadtime 文本推导，MOQ 默认 1，类目由 Series 归属推导
+const TEMPLATE_XLSX = "/templates/supplier-price-template.xlsx";
 
 interface SupplierBatchItem {
   importBatchId: string;
@@ -73,8 +72,8 @@ export function SupplierImportPanel({ batches, emptyHint }: SupplierImportPanelP
             title="Upload Price File"
             headerActions={
               <a
-                href={`data:text/csv;charset=utf-8,${encodeURIComponent(TEMPLATE_CSV)}`}
-                download="price-import-template.csv"
+                href={TEMPLATE_XLSX}
+                download="supplier-price-template.xlsx"
                 className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium text-green-700 border border-green-300 rounded hover:bg-green-50"
               >
                 <Download className="w-3 h-3" /> Template

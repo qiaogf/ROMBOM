@@ -1,4 +1,4 @@
-import { notFound, redirect } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight, Layers } from "lucide-react";
@@ -41,12 +41,12 @@ export default async function CategoryPage({ params, searchParams }: PageProps) 
 
   const flatMode = isFlatCategory(category.name, categorySlug);
 
-  // 有 brand 参数 → 跳转（仅非扁平路径支持）
+  // 历史 ?brand= 链接 → 组合页：用永久跳转（308）合并权重，避免 GSC 记为临时重定向
   if (brandSlug && !flatMode) {
     const brands = await getBrandsByCategorySlug(categorySlug);
     const hasBrand = brands.some((b) => b.slug === brandSlug);
     if (hasBrand) {
-      redirect(`/catalog/${categorySlug}/${brandSlug}`);
+      permanentRedirect(`/catalog/${categorySlug}/${brandSlug}`);
     }
   }
 

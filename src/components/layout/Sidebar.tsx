@@ -71,9 +71,9 @@ export function Sidebar({ categories, brands }: SidebarProps) {
       // 菜单跳转规则：
       //  仅类目 → /category/{cat}
       //  仅品牌 → /brand/{brand}
-      //  同时 → /category/{cat}?brand={brand} （统一标准链接）
+      //  同时 → /catalog/{cat}/{brand}（直接指向组合页，不再经 /category?brand= 中转重定向）
       if (newCatSlug && newBrandSlug) {
-        return `/category/${newCatSlug}?brand=${newBrandSlug}`;
+        return `/catalog/${newCatSlug}/${newBrandSlug}`;
       }
       if (newCatSlug) return `/category/${newCatSlug}`;
       if (newBrandSlug) return `/brand/${newBrandSlug}`;

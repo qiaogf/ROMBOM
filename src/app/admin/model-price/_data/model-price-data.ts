@@ -138,45 +138,26 @@ export async function getBatchDetailViewData(batchId: string) {
 
 // ============ 列表视图 ============
 
-/** 列表视图数据：价格批次列表（含逐行系列拼装）+ 上传表单系列选项 */
+/** 列表视图数据：价格批次列表（含逐行系列拼装） */
 export async function getListViewData() {
-  const [batches, seriesList] = await Promise.all([
-    prisma.importBatch.findMany({
-      where: { batchType: "price" },
-      orderBy: { importedAt: "desc" },
-      include: {
-        series: { select: { seriesName: true, brand: { select: { brandName: true } } } },
-        admin: { select: { email: true } },
-        supplier: { select: { email: true } },
-        items: {
-          select: {
-            seriesId: true,
-            seriesName: true,
-            brandName: true,
-          },
+  const batches = await prisma.importBatch.findMany({
+    where: { batchType: "price" },
+    orderBy: { importedAt: "desc" },
+    include: {
+      series: { select: { seriesName: true, brand: { select: { brandName: true } } } },
+      admin: { select: { email: true } },
+      supplier: { select: { email: true } },
+      items: {
+        select: {
+          seriesId: true,
+          seriesName: true,
+          brandName: true,
         },
       },
-    }),
-    prisma.series.findMany({
-      where: { isActive: true },
-      select: {
-        seriesId: true,
-        seriesName: true,
-        sortOrder: true,
-        brand: { select: { brandName: true } },
-      },
-    }),
-  ]);
-
-  const seriesOptions = seriesList
-    .map((s) => ({
-      seriesId: s.seriesId,
-      seriesName: s.seriesName,
-      brandName: s.brand.brandName,
-    }))
-    .sort((a, b) => a.brandName.localeCompare(b.brandName) || a.seriesName.localeCompare(b.seriesName));
+    },
+  });
 
   const listBatches = await assembleBatchListRows(batches);
 
-  return { listBatches, seriesOptions };
+  return { listBatches };
 }

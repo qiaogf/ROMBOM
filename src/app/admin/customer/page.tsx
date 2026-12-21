@@ -58,7 +58,7 @@ export default async function CustomerListPage({
   customers.sort(compareBuyerNo);
 
   // 右栏：选中账号详情
-  let detail = selectedId
+  const detail = selectedId
     ? await prisma.customer.findUnique({ where: { customerId: selectedId } })
     : null;
   if (selectedId && !detail) redirect("/admin/customer");

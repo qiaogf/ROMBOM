@@ -124,8 +124,8 @@ export async function createOrderFromCart(): Promise<OrderActionResult> {
             const mp = item.modelPrice ?? null;
             const sq = item.supplierQuote ?? null;
             const product = item.product ?? null;
-            const productName = mp?.productName ?? product?.productName!;
-            const model = mp?.model ?? product?.model!;
+            const productName = mp?.productName ?? product?.productName ?? "";
+            const model = mp?.model ?? product?.model ?? null;
             const price = mp ? toNumber(mp.sellPrice) : sq ? toNumber(sq.sellPrice) : 0;
             const leadTime = sq?.leadTime ?? mp?.leadTime ?? null;
             return {

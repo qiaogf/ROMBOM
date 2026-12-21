@@ -2,7 +2,8 @@
 // No "use server" directive: this module exports sync helpers, which are forbidden in
 // server-action modules. The "use server" boundary lives in queries.ts / mutations.ts.
 
-import { toCartItemDisplayList, computeCartTotals } from "@/lib/cart-display";
+import { toCartItemDisplayList, computeCartTotals, isPurchasableLeadtime } from "@/lib/cart-display";
+import { serializeDecimals } from "@/lib/db/types";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/../prisma/generated/client";
 import type { CartActionResult, CartItemWithProduct, CartWithItems } from "./types";
@@ -20,35 +21,13 @@ export function validateQuantity(quantity: number): boolean {
 
 /** 通用可购性校验：Leadtime 统一字段语义，仅 "Out of Stock" 不可加购（SupplierQuote/ModelPrice 结构兼容） */
 export function isInStock(item: { leadTime: string | null }): boolean {
-  const t = item.leadTime?.trim().toLowerCase() ?? "";
-  return !t.includes("out of stock");
+  return isPurchasableLeadtime(item.leadTime);
 }
 
 /** 计算 cart items 的总数与总金额（双路径） */
 export function calcTotals(items: CartItemWithProduct[]): { totalQuantity: number; totalAmount: number } {
   const { totalItems, totalAmount } = computeCartTotals(toCartItemDisplayList(items));
   return { totalQuantity: totalItems, totalAmount };
-}
-
-/** 递归将 Prisma Decimal 转为 number，避免服务端→客户端序列化报错 */
-export function serializeCartDecimals<T>(obj: T): T {
-  if (obj === null || obj === undefined) return obj;
-  if (obj instanceof Date) return obj;
-  const objAny = obj as unknown as { toNumber?: () => number };
-  if (typeof objAny.toNumber === "function") {
-    return objAny.toNumber() as unknown as T;
-  }
-  if (Array.isArray(obj)) {
-    return obj.map((item) => serializeCartDecimals(item)) as unknown as T;
-  }
-  if (typeof obj === "object") {
-    const result: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(obj as unknown as Record<string, unknown>)) {
-      result[key] = serializeCartDecimals(value);
-    }
-    return result as T;
-  }
-  return obj;
 }
 
 /** 事务内重读购物车（含条目关系）—— add / update / remove 共用同一张 include 图 */
@@ -130,7 +109,7 @@ export async function addItemToCart(
     return {
       success: true,
       message: `Added ${quantity} item(s) to cart`,
-      cart: serializeCartDecimals(updatedCart),
+      cart: serializeDecimals(updatedCart),
       totalQuantity,
       totalAmount,
     };

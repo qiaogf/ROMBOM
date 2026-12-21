@@ -252,19 +252,11 @@ export async function runPriceComparison(): Promise<PriceCompareResult> {
       }${expired.modelsExpired > 0 ? `, ${expired.modelsExpired} expired quotes off-shelf` : ""}.`,
     };
 
-    // ── 6. 刷新公开页缓存：仅受影响类目/品牌/型号详情页（对应 SKU），不清全站 ──
+    // ── 6. 刷新公开页缓存：仅受影响类目/品牌页（型号已无独立页面，不再按 productId 刷新）──
     if (winnerPriceIds.size > 0 || expired.modelsExpired > 0) {
-      const { revalidatePath, revalidateTag } = await import("next/cache");
+      const { revalidateTag } = await import("next/cache");
       for (const slug of categorySlugs) revalidateTag(`category-${slug}`, { expire: 0 });
       for (const slug of brandSlugs) revalidateTag(`brand-${slug}`, { expire: 0 });
-      // 型号详情页为 ISR 静态页：仅刷新受影响类目下的产品详情，避免全站 revalidatePath
-      const affectedCategoryIds = new Set(rows.map((r) => r.categoryId).filter((id): id is string => Boolean(id)));
-      const productIdsToRefresh = new Set(
-        productList
-          .filter((p) => affectedCategoryIds.has(p.categoryId))
-          .map((p) => p.productId),
-      );
-      for (const productId of productIdsToRefresh) revalidatePath(`/products/${productId}`);
     }
 
     return result;

@@ -76,42 +76,38 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
       : [];
     const itemSeriesMap = new Map(itemSeriesList.map((s) => [s.seriesId, s]));
 
-    // ── 事务外预读：Product（by categoryId|model）与有效 SupplierQuote（by productId）映射 ──
+    // ── 事务外预读：型号品牌兜底映射 ──
+    // 型号已不再生成 Product（详情页）记录，品牌继承优先取下方产品表 base 行（ModelPrice），
+    // Product 仅作为历史存量数据的兜底来源。
     const models = Array.from(new Set(batch.items.map((i) => i.model)));
     const productList = models.length > 0
       ? await prisma.product.findMany({
           where: { model: { in: models } },
-          select: { productId: true, categoryId: true, model: true, brandId: true },
+          select: { categoryId: true, model: true, brandId: true },
         })
       : [];
-    const productByKey = new Map(productList.map((p) => [`${p.categoryId}|${p.model}`, p.productId]));
     // 特殊类目价格文件常无 Brand 列：按「类目+型号」继承已有产品的真实品牌
     const productBrandByKey = new Map(productList.map((p) => [`${p.categoryId}|${p.model}`, p.brandId]));
-
-    const productIds = productList.map((p) => p.productId);
-    const quoteList = productIds.length > 0
-      ? await prisma.supplierQuote.findMany({
-          where: { productId: { in: productIds }, isValid: true },
-          select: { quoteId: true, productId: true, supplierId: true },
-        })
-      : [];
-    // key = productId:supplierId → 该组合已有有效报价
-    const quoteMap = new Map(quoteList.map((q) => [`${q.productId}:${q.supplierId}`, q.quoteId]));
-    // 已存在任一有效报价的产品（isDefault 判定用）
-    const anyQuoteSet = new Set(quoteList.map((q) => q.productId));
 
     // ── 事务外预读：产品属性行（product_info 批次 base|categoryId|model），价格行继承属性 ──
     const baseAttrRows = models.length > 0
       ? await prisma.modelPrice.findMany({
           where: { model: { in: models }, quoteKey: { startsWith: "base|" } },
           select: {
-            categoryId: true, model: true, productName: true, description: true, origin: true, certification: true,
+            quoteKey: true,
+            categoryId: true, model: true, brandId: true, productName: true, description: true, origin: true, certification: true,
             length: true, width: true, height: true, diameter: true, dimensionUnit: true,
             weight: true, packingWeight: true, weightUnit: true, batteryAttributes: true, datasheetLink: true,
+            popupText: true, popupImage: true, popupVideo: true,
+            costPrice: true, sellPrice: true,
           },
         })
       : [];
     const baseAttrByKey = new Map(baseAttrRows.map((r) => [`${r.categoryId}|${r.model}`, r]));
+    // 按产品基础记录唯一键（base|categoryId|model）索引：确认上线时判断已有价格，避免无价行清零
+    const baseAttrByQuoteKey = new Map(
+      baseAttrRows.filter((r) => r.quoteKey).map((r) => [r.quoteKey as string, r]),
+    );
 
     // ── 事务外预读：导航表（Brand/Category/Series slug + 品牌-品类关联），CSV 新名称匹配/创建用 ──
     const [navBrands, navCategories, navSeriesSlugs, navCatBrands] = await Promise.all([
@@ -178,8 +174,6 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
     const memoBrand = memo(new Map<string, Promise<{ brandId: string; brandName: string }>>());
     const memoSeries = memo(new Map<string, Promise<{ seriesId: string; seriesName: string; categoryId: string }>>());
     const memoCatBrand = memo(new Map<string, Promise<void>>());
-    const memoProduct = memo(new Map<string, Promise<string>>());
-    const memoQuote = memo(new Map<string, Promise<void>>());
 
     // 系列随批次删除被下线（isActive=false）后，再次上传同一系列时自动恢复上线
     const memoSeriesActive = memo(new Map<string, Promise<void>>());
@@ -268,11 +262,13 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
             throw new Error(`Row ${item.rowNumber} (model=${item.model}) references a category that no longer exists. Cannot publish.`);
           }
           const special = item.categoryName ? isSpecialCategoryName(item.categoryName) : false;
-          // 特殊类目价格文件通常没有 Brand 列：优先继承同型号已有产品的真实品牌，
+          // 特殊类目价格文件通常没有 Brand 列：优先继承同型号已有产品表 base 行 / 存量的真实品牌，
           // 否则全部落到 Generic，前台按品牌分组时会与 0 价属性行分家导致价格不显示。
           let brandName = item.brandName?.trim() || "";
           if (special && (!brandName || normCategoryKey(brandName) === "generic")) {
-            const inheritedBrandId = productBrandByKey.get(`${category.categoryId}|${item.model}`);
+            const inheritedBrandId =
+              baseAttrByKey.get(`${category.categoryId}|${item.model}`)?.brandId ??
+              productBrandByKey.get(`${category.categoryId}|${item.model}`);
             brandName = (inheritedBrandId && brandNameById.get(inheritedBrandId)) || brandName;
           }
           if (!brandName) brandName = special ? GENERIC_BRAND_NAME : "";
@@ -322,6 +318,12 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
         if (batchType === "product_info") {
           // ── 产品属性批次：只写属性，不碰价格（按 base|categoryId|model 唯一键 upsert）──
           const baseKey = buildBaseQuoteKey(seriesCtx.categoryId, item.model);
+          // 一个型号只保留一条产品基础记录：本次行带价格才覆盖价格，
+          // 无价格行沿用已有价格，避免重复导入把线上价格清零（有价记录覆盖无价记录）
+          const existingBase = baseAttrByQuoteKey.get(baseKey);
+          const incomingHasPrice = Number(item.sellPrice) > 0 || Number(item.costPrice) > 0;
+          const nextCostPrice = incomingHasPrice ? item.costPrice : (existingBase?.costPrice ?? item.costPrice);
+          const nextSellPrice = incomingHasPrice ? item.sellPrice : (existingBase?.sellPrice ?? item.sellPrice);
           await prisma.modelPrice.upsert({
             where: { quoteKey: baseKey },
             create: {
@@ -342,10 +344,13 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
               weightUnit: item.weightUnit,
               batteryAttributes: item.batteryAttributes,
               datasheetLink: item.datasheetLink,
+              popupText: item.popupText,
+              popupImage: item.popupImage,
+              popupVideo: item.popupVideo,
               brandName: item.brandName,
               unit: item.unit,
-              costPrice: item.costPrice,
-              sellPrice: item.sellPrice,
+              costPrice: nextCostPrice,
+              sellPrice: nextSellPrice,
               moq: item.moq,
               condition: item.condition,
               leadTime: item.leadTime,
@@ -376,10 +381,13 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
               weightUnit: item.weightUnit,
               batteryAttributes: item.batteryAttributes,
               datasheetLink: item.datasheetLink,
+              popupText: item.popupText,
+              popupImage: item.popupImage,
+              popupVideo: item.popupVideo,
               brandName: item.brandName,
               unit: item.unit,
-              costPrice: item.costPrice,
-              sellPrice: item.sellPrice,
+              costPrice: nextCostPrice,
+              sellPrice: nextSellPrice,
               moq: item.moq,
               condition: item.condition,
               leadTime: item.leadTime,
@@ -397,40 +405,8 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
             },
           });
 
-          // Product create/update（memo 防并发下同型号重复创建）
-          const productKey = `${seriesCtx.categoryId}|${item.model}`;
-          await memoProduct(productKey, async () => {
-            const existingProductId = productByKey.get(productKey);
-            if (!existingProductId) {
-              const created = await prisma.product.create({
-                data: {
-                  categoryId: seriesCtx.categoryId,
-                  brandId: seriesCtx.brandId,
-                  productName: item.productName,
-                  model: item.model,
-                  series: seriesCtx.seriesName,
-                  description: item.description ?? undefined,
-                  unit: item.unit,
-                  status: "on_sale",
-                  importBatchId: batch.importBatchId,
-                },
-                select: { productId: true },
-              });
-              productByKey.set(productKey, created.productId);
-              return created.productId;
-            }
-            await prisma.product.update({
-              where: { productId: existingProductId },
-              data: {
-                productName: item.productName,
-                description: item.description,
-                unit: item.unit,
-                series: seriesCtx.seriesName,
-                importBatchId: batch.importBatchId,
-              },
-            });
-            return existingProductId;
-          });
+          // 型号为系列下的业务数据：只写型号业务表（ModelPrice base 行），
+          // 不再生成 Product（/products/{id} 详情页）记录。
         } else {
           // ── 价格批次：只写价格，不碰属性 ──
           // 特殊类目（无系列）直接上线，不进比价池，不设有效期，直接标记为线上展示行
@@ -478,6 +454,10 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
                 weightUnit: attrs?.weightUnit ?? null,
                 batteryAttributes: attrs?.batteryAttributes ?? null,
                 datasheetLink: attrs?.datasheetLink ?? null,
+                // 弹窗：价格表填写即覆盖产品表同型号，留空则继承产品表
+                popupText: item.popupText ?? attrs?.popupText ?? null,
+                popupImage: item.popupImage ?? attrs?.popupImage ?? null,
+                popupVideo: item.popupVideo ?? attrs?.popupVideo ?? null,
                 seriesId: seriesCtx.seriesId,
                 brandId: seriesCtx.brandId,
                 categoryId: seriesCtx.categoryId,
@@ -496,6 +476,10 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
                 validUntil,
                 isWinnerPrice: isSpecialRow,
                 isWinnerLeadTime: isSpecialRow,
+                // 弹窗：价格表填写即覆盖产品表同型号，留空则继承产品表
+                popupText: item.popupText ?? attrs?.popupText ?? null,
+                popupImage: item.popupImage ?? attrs?.popupImage ?? null,
+                popupVideo: item.popupVideo ?? attrs?.popupVideo ?? null,
                 seriesId: seriesCtx.seriesId,
                 brandId: seriesCtx.brandId,
                 categoryId: seriesCtx.categoryId,
@@ -504,84 +488,8 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
             });
           }
 
-          // Product create/update（价格批次只更新 unit/series/status，不碰 productName/
-          // description 等属性——价格模板无 Name 列，productName 是型号回退值，
-          // 写入会覆盖产品表里的真实产品名；memo 防并发下同型号重复创建）
-          const productKey = `${seriesCtx.categoryId}|${item.model}`;
-          // 新建产品时优先继承 GOODS 属性行的真实产品名，避免用型号占位导致 Product 列=Model 列
-          const baseProductName = baseAttrByKey.get(productKey)?.productName;
-          const displayProductName =
-            baseProductName && baseProductName !== item.model ? baseProductName : item.productName;
-          const productId = await memoProduct(productKey, async () => {
-            const existingProductId = productByKey.get(productKey);
-            if (!existingProductId) {
-              const created = await prisma.product.create({
-                data: {
-                  categoryId: seriesCtx.categoryId,
-                  brandId: seriesCtx.brandId,
-                  productName: displayProductName,
-                  model: item.model,
-                  series: seriesCtx.seriesName,
-                  unit: item.unit,
-                  status: "on_sale",
-                  importBatchId: batch.importBatchId,
-                },
-                select: { productId: true },
-              });
-              productByKey.set(productKey, created.productId);
-              return created.productId;
-            }
-            await prisma.product.update({
-              where: { productId: existingProductId },
-              data: {
-                unit: item.unit,
-                series: seriesCtx.seriesName,
-                status: "on_sale",
-                importBatchId: batch.importBatchId,
-              },
-            });
-            return existingProductId;
-          });
-
-          // SupplierQuote upsert（价格）—— 无归属供应商的品牌不写旧报价表
-          // memo 防并发下同 productId:supplierId 重复创建；isDefault 在 executor 同步段判定，全批次唯一
-          if (sellPrice > 0 && seriesCtx.supplierId) {
-            const supplierId = seriesCtx.supplierId; // 提取为 const：闭包内 let 收窄会失效
-            const quoteKey = `${productId}:${supplierId}`;
-            await memoQuote(quoteKey, async () => {
-              const existingQuoteId = quoteMap.get(quoteKey);
-              if (existingQuoteId) {
-                await prisma.supplierQuote.update({
-                  where: { quoteId: existingQuoteId },
-                  data: {
-                    costPrice: costPrice || sellPrice,
-                    sellPrice,
-                    moq: item.moq,
-                    leadTime: item.leadTime,
-                    validUntil: isSpecialRow ? null : computeQuoteValidUntil(),
-                    isValid: true,
-                  },
-                });
-              } else {
-                const isDefault = !anyQuoteSet.has(productId);
-                anyQuoteSet.add(productId);
-                await prisma.supplierQuote.create({
-                  data: {
-                    supplierId,
-                    productId,
-                    costPrice: costPrice || sellPrice,
-                    sellPrice,
-                    moq: item.moq,
-                    leadTime: item.leadTime,
-                    validUntil: isSpecialRow ? null : computeQuoteValidUntil(),
-                    isValid: true,
-                    isDefault,
-                  },
-                });
-                quoteMap.set(quoteKey, "");
-              }
-            });
-          }
+          // 型号为系列下的业务数据：价格批次只写型号业务表（ModelPrice 报价行），
+          // 不再生成 Product（/products/{id} 详情页）记录，也不再写旧 SupplierQuote 报价表。
         }
       };
 

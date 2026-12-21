@@ -1,11 +1,10 @@
 import type { MetadataRoute } from "next";
 import { prisma } from "@/lib/prisma";
-import { FLAT_CATEGORY_SLUG } from "@/lib/db/products/queries";
 
 const siteUrl = "https://mrobom.com";
 
-// Regenerate the sitemap at most hourly to keep DB load low on crawler hits.
-export const revalidate = 3600;
+// Regenerate the sitemap at most daily to keep DB load low on crawler hits.
+export const revalidate = 86400;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
@@ -18,9 +17,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${siteUrl}/terms`, lastModified: now, changeFrequency: "monthly", priority: 0.3 },
   ];
 
-  // All categories (On Sale / 原 discontinued 只是标记值：不出现在 sitemap)
+  // All categories (discontinued 只是标记值：不出现在 sitemap)
   const categories = await prisma.category.findMany({
-    where: { isActive: true, slug: { not: FLAT_CATEGORY_SLUG } },
+    where: { isActive: true, slug: { not: "discontinued" } },
     select: { slug: true, updatedAt: true },
   });
   const categoryEntries: MetadataRoute.Sitemap = categories.map((c) => ({
@@ -42,9 +41,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
-  // All category-brand catalog pairs (On Sale / 原 discontinued：不生成组合页)
+  // All category-brand catalog pairs (discontinued 只是标记值：不生成组合页)
   const pairs = await prisma.categoryBrand.findMany({
-    where: { category: { slug: { not: FLAT_CATEGORY_SLUG } } },
+    where: { category: { slug: { not: "discontinued" } } },
     select: {
       category: { select: { slug: true, updatedAt: true } },
       brand: { select: { slug: true, updatedAt: true } },
@@ -72,24 +71,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.6,
   }));
 
-  // All on-sale products.
-  const products = await prisma.product.findMany({
-    where: { status: "on_sale" },
-    select: { productId: true, updatedAt: true },
-  });
-  const productEntries: MetadataRoute.Sitemap = products.map((p) => ({
-    url: `${siteUrl}/products/${p.productId}`,
-    lastModified: p.updatedAt,
-    changeFrequency: "weekly",
-    priority: 0.7,
-  }));
-
+  // 型号（MPN）不再是独立页面：详情在系列页弹窗展示，不再输出 /products/{id} 条目。
+  // sitemap 因此与型号数量解耦，只随导航结构（类目/品牌/组合/系列）增长。
   return [
     ...staticEntries,
     ...categoryEntries,
     ...brandEntries,
     ...catalogEntries,
     ...seriesEntries,
-    ...productEntries,
   ];
 }

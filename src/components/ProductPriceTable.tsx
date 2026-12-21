@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ShoppingCart, Plus, Minus, Package, Loader2 } from "lucide-react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ShoppingCart, Plus, Minus, Package, Loader2, X } from "lucide-react";
 import type { SeriesGroup, Product } from "@/lib/db-service";
 import { useCart } from "@/components/cart/CartProvider";
 
@@ -28,15 +29,27 @@ function Highlight({ text, query }: { text: string; query?: string }) {
   return <>{parts}</>;
 }
 
+/** 是否有弹窗内容：弹窗文字/图片/视频全空 → 型号保持普通文字，不可点击 */
+function hasPopup(p: Product): boolean {
+  return Boolean(p.popupText || p.popupImage || p.popupVideo);
+}
+
+/** 视频链接是否为可直接播放的视频文件（其余按外链跳转处理） */
+function isVideoFile(url: string): boolean {
+  return /\.(mp4|webm|ogg|mov|m4v)([?#]|$)/i.test(url);
+}
+
 interface ProductPriceTableProps {
   seriesGroups: SeriesGroup[];
   searchQuery?: string;
   showSeriesHeader?: boolean;
   /** thead sticky top 偏移（像素）—— 当外层有 sticky 的 Breadcrumb 时用 */
   stickyOffset?: number;
+  /** 定位型号（?focus=MPN）：命中则滚动并临时高亮该行，未命中则正常展示页面 */
+  focusModel?: string;
 }
 
-export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader = true, stickyOffset = 0 }: ProductPriceTableProps) {
+export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader = true, stickyOffset = 0, focusModel }: ProductPriceTableProps) {
   const { state, addToCart, addToCartByModelPrice } = useCart();
   const [quantities, setQuantities] = useState<Record<string, number | "">>({});
 
@@ -72,15 +85,6 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
       ? addToCart(p.id, p.quoteId, getQty(p))
       : addToCartByModelPrice(p.id, getQty(p));
 
-  if (seriesGroups.length === 0) {
-    return (
-      <div className="text-center py-12">
-        <Package className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-        <h3 className="text-sm font-medium text-slate-700">No Products Found</h3>
-      </div>
-    );
-  }
-
   const qtyBtn = "w-5 h-5 flex items-center justify-center border border-slate-300 rounded disabled:opacity-40 hover:bg-slate-100 active:bg-amber-200 text-slate-600 shrink-0";
 
   // Model 列自适应：最小宽度保持现有 20ch；本页最长型号超出时按实际文本撑开，
@@ -100,6 +104,41 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
   const baseMeasureRef = useRef<HTMLSpanElement>(null);
   const [modelColWidth, setModelColWidth] = useState<string | null>(null);
 
+  // 弹窗：前端浮层展示（不改变浏览器 URL），点击型号触发
+  const [popupProduct, setPopupProduct] = useState<Product | null>(null);
+
+  useEffect(() => {
+    if (!popupProduct) return;
+    // 打开时锁定页面滚动 + Esc 关闭
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPopupProduct(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [popupProduct]);
+
+  // ?focus=型号：滚动到对应行并临时高亮（直接操作 DOM，避免额外渲染状态与级联渲染）
+  useEffect(() => {
+    const target = (focusModel ?? "").trim().toLowerCase();
+    if (!target) return;
+    const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-model-key]"));
+    const hit = rows.find((el) => (el.dataset.modelKey ?? "").trim().toLowerCase() === target);
+    if (!hit) return; // 找不到型号：正常展示页面，不做任何提示
+    hit.scrollIntoView({ block: "center", behavior: "smooth" });
+    const highlight = ["bg-amber-100", "ring-2", "ring-inset", "ring-amber-400"];
+    hit.classList.add(...highlight);
+    const timer = window.setTimeout(() => hit.classList.remove(...highlight), 3200);
+    return () => {
+      window.clearTimeout(timer);
+      hit.classList.remove(...highlight);
+    };
+  }, [focusModel, seriesGroups]);
+
   useLayoutEffect(() => {
     const modelEl = modelMeasureRef.current;
     const baseEl = baseMeasureRef.current;
@@ -110,6 +149,15 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
     const w = Math.max(modelEl.offsetWidth + pad, baseEl.offsetWidth);
     setModelColWidth(`${w}px`);
   }, [longestModel, searchQuery]);
+
+  if (seriesGroups.length === 0) {
+    return (
+      <div className="text-center py-12">
+        <Package className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+        <h3 className="text-sm font-medium text-slate-700">No Products Found</h3>
+      </div>
+    );
+  }
 
   // 扁平报价表：单表头 + 系列分组行（一个 thead 管所有 series）
   return (
@@ -172,15 +220,29 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
                   // 售价为 0 → ListPrice 显示 Inquiry，库存/加购置灰禁用
                   const inquiry = !(product.price > 0);
                   return (
-                    <tr key={product.id} data-product-id={product.id}
+                    <tr key={product.id} data-product-id={product.id} data-model-key={product.model}
                       className={`border-b border-slate-100 ${inquiry ? "bg-slate-50/70" : ""}`}>
                       <td className="px-1.5 py-1 align-middle">
                         <div className="text-slate-900 leading-tight truncate">
                           <Highlight text={product.name} query={searchQuery} />
                         </div>
                       </td>
-                      <td className="px-1.5 py-1 text-slate-700 font-semibold align-middle truncate">
-                        <Highlight text={product.model} query={searchQuery} />
+                      <td className="px-1.5 py-1 align-middle">
+                        {/* 有弹窗信息 → 型号变绿、可点击打开浮层；无弹窗 → 普通文字（搜索高亮流程不变） */}
+                        {hasPopup(product) ? (
+                          <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            onClick={() => setPopupProduct(product)}
+                            className="block w-full truncate text-left font-semibold text-green-600 hover:text-green-700 hover:underline"
+                          >
+                            <Highlight text={product.model} query={searchQuery} />
+                          </button>
+                        ) : (
+                          <div className="truncate font-semibold text-slate-700">
+                            <Highlight text={product.model} query={searchQuery} />
+                          </div>
+                        )}
                       </td>
                       <td className="px-1.5 py-1 text-slate-500 align-middle">
                         <div className="line-clamp-2 leading-tight">
@@ -251,6 +313,72 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
           </tbody>
         </table>
       </div>
+
+      {/* 弹窗浮层：渲染顺序 文字 → 图片 → 视频，字段为空自动跳过、不留空白占位 */}
+      {popupProduct && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/50 p-4"
+              role="presentation"
+              onClick={() => setPopupProduct(null)}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={`${popupProduct.model} details`}
+                onClick={(e) => e.stopPropagation()}
+                className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-lg bg-white p-4 shadow-xl"
+              >
+                <div className="mb-2 flex items-start justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">{popupProduct.model}</h3>
+                  <button
+                    type="button"
+                    aria-label="Close"
+                    onClick={() => setPopupProduct(null)}
+                    className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                {popupProduct.popupText ? (
+                  <p className="whitespace-pre-line text-[13px] leading-relaxed text-slate-700">
+                    {popupProduct.popupText}
+                  </p>
+                ) : null}
+                {popupProduct.popupImage ? (
+                  <img
+                    src={popupProduct.popupImage}
+                    alt={`${popupProduct.model} detail`}
+                    loading="lazy"
+                    className="mt-3 h-auto w-full rounded border border-slate-200"
+                  />
+                ) : null}
+                {popupProduct.popupVideo
+                  ? isVideoFile(popupProduct.popupVideo)
+                    ? (
+                      <video
+                        controls
+                        preload="metadata"
+                        src={popupProduct.popupVideo}
+                        className="mt-3 w-full rounded bg-black"
+                      />
+                    )
+                    : (
+                      <a
+                        href={popupProduct.popupVideo}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-3 inline-flex items-center gap-1 text-[12px] font-medium text-green-700 hover:underline"
+                      >
+                        Watch video
+                      </a>
+                    )
+                  : null}
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

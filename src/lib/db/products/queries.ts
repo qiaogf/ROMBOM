@@ -13,6 +13,10 @@ import type {
 import {
   getSeriesGroupsForCategoryBrand,
   getSeriesGroupsForCategoryBrands,
+  pickComparisonRows,
+  resolvePopupFields,
+  isBaseQuoteRow,
+  filterPricedRows,
 } from "./shared";
 import { slugify, toNumber } from "../types";
 
@@ -28,8 +32,8 @@ export async function getProductGroupBySeries(
         select: { categoryId: true },
       });
 
-      // On Sale（原 discontinued）只是标记值：不走类目+品牌联动路径（仅 /category/on-sale 扁平页展示）
-      if (!category || catSlug === FLAT_CATEGORY_SLUG) return [];
+      // discontinued 只是标记值：不走类目+品牌联动路径（仅 /category/discontinued 扁平页展示）
+      if (!category || catSlug === "discontinued") return [];
 
       const brand = await prisma.brand.findUnique({
         where: { slug: brSlug },
@@ -132,9 +136,9 @@ async function getCategoryProductsGroupsByBrandSlugUncached(
   brandSlug: string
 ): Promise<CategoryProductsGroup[]> {
   // 一条查询同时拿到 brandId 与关联类目（嵌套 where 替代先查 brand 再查 links）
-  // On Sale（原 discontinued）只是标记值：品牌页强制排除（该类目数据仅在 /category/on-sale 展示）
-  const allLinks = await prisma.categoryBrand.findMany({
-    where: { brand: { slug: brandSlug, isActive: true }, category: { isActive: true, slug: { not: FLAT_CATEGORY_SLUG } } },
+  // discontinued 只是标记值：品牌页强制排除（该类目数据仅 /category/discontinued 展示）
+  const links = await prisma.categoryBrand.findMany({
+    where: { brand: { slug: brandSlug, isActive: true }, category: { isActive: true, slug: { not: "discontinued" } } },
     select: {
       brandId: true,
       category: {
@@ -148,11 +152,6 @@ async function getCategoryProductsGroupsByBrandSlugUncached(
     },
     orderBy: { category: { sortOrder: "asc" } },
   });
-  // 扁平/特殊类目（On Sale、名称含 <>()（）的类目）只在自己的类目页展示，
-  // 不进入品牌页/组合页等其他区域；同类目下同品牌同型号与其他类目互不关联、互不覆盖
-  const links = allLinks.filter(
-    (l) => !isFlatCategory(l.category.categoryName, l.category.slug)
-  );
   if (links.length === 0) return [];
 
   // 品牌页维度为"一品牌 × 多类目"，批量版（一类目 × 多品牌）不适用，
@@ -181,25 +180,19 @@ async function getCategoryProductsGroupsByBrandSlugUncached(
 }
 
 // ============================================================================
-// 扁平类目：On Sale（原 discontinued 改名）+ 类目名含括号（如 (Cement) / [Water]）
+// 扁平类目：Discontinued + 类目名含圆括号（如 (Cement)）
 //   直接展示公开报价表 ProductPriceTable，所有型号平铺，按 brand→series→model 排序
 //   跳过 CategoryBrand 关联链，适用于停产/行业聚合等"品牌系列停产多年难整理"的场景
 // ============================================================================
 
-/**
- * 扁平标记类目 slug：`<On Sale>`（原 discontinued 改名而来）。
- * 该类目数据只在自己的类目页展示，不参与类目↔品牌联动（品牌页/组合页/sitemap 均排除）。
- */
-export const FLAT_CATEGORY_SLUG = "on-sale";
-
 /** 判断类目是否应走扁平报价表展示路径 */
 export function isFlatCategory(nameOrSlug: string, slug: string): boolean {
-  // 标记类目 + 特殊类目格式：`<xxx>` / `(xxx)`（含全角括号），跳过系列选择直接展示公开价表
-  return slug === FLAT_CATEGORY_SLUG || /[()<>（）]/.test(nameOrSlug);
+  // 特殊类目格式：`<xxx>` / `(xxx)`（含全角括号），点击跳过系列选择直接展示公开价表
+  return slug === "discontinued" || /[()<>（）]/.test(nameOrSlug);
 }
 
 /**
- * 产品页标题/面包屑/SEO 显示用：去掉导航类目名的 <>() 包装（`<On Sale>` → `On Sale`）。
+ * 产品页标题/面包屑/SEO 显示用：去掉导航类目名的 <>() 包装（`<Discontinued>` → `Discontinued`）。
  * 侧边栏导航保留原始名称（含括号），CSV Category 列也仍按导航原名填写。
  */
 export function displayCategoryName(name: string): string {
@@ -258,8 +251,8 @@ async function getFlatPriceTableGroupsByCategorySlugUncached(
       orderBy: [{ model: "asc" }],
     });
 
-  // 规则：只显示 Product 表和 ModelPrice 表共同存在的 model
-  // 取 allMP 的唯一 model 列表，查 Product 表存在性，过滤掉 ModelPrice 独有的
+  // 型号不再生成 Product（详情页）记录：展示行直接以 ModelPrice 为准；
+  // Product 仅用于把 Generic 行归到真实品牌（历史存量数据，可为空）
   const mpModels = Array.from(new Set(allMP.map((m) => m.model)));
   let filteredMP = allMP;
   // model → Product 的真实品牌：Generic（无品牌）行归到该品牌下，不再单独出 (Others) 组
@@ -270,8 +263,6 @@ async function getFlatPriceTableGroupsByCategorySlugUncached(
       select: { model: true, brandId: true, brand: { select: { brandName: true } } },
       distinct: ["model"],
     });
-    const productModelSet = new Set(productModels.map((p) => p.model));
-    filteredMP = allMP.filter((m) => productModelSet.has(m.model));
     productModels.forEach((p) => {
       if (p.brand?.brandName) {
         brandByModel.set(p.model, { brandId: p.brandId, brandName: p.brand.brandName });
@@ -280,7 +271,7 @@ async function getFlatPriceTableGroupsByCategorySlugUncached(
   }
 
   // 展示行选择（每个 类目+型号 一组）：
-  //   有价格表优胜行 → 只展示优胜行（最低价 / 最快交期）
+  //   有价格表报价行 → 按「货况 + 货期」分行展示（同组合取最低价，多价格表比价）
   //   无价格表 → 回退产品表 base 行（Unit Price），0 价也保留（前台显示 Inquiry 并禁用加购）
   const rowsByModel = new Map<string, typeof filteredMP>();
   for (const m of filteredMP) {
@@ -289,26 +280,19 @@ async function getFlatPriceTableGroupsByCategorySlugUncached(
     if (arr) arr.push(m);
     else rowsByModel.set(key, [m]);
   }
+  // 弹窗三列：价格表行非空覆盖产品表 base 行（同型号一致，随每行携带）
+  const popupByModel = new Map<string, ReturnType<typeof resolvePopupFields>>();
   const displayMP: typeof filteredMP = [];
-  for (const rows of rowsByModel.values()) {
-    const winners = rows.filter((r) => r.isWinnerPrice || r.isWinnerLeadTime);
-    if (winners.length > 0) {
-      displayMP.push(...winners);
+  for (const [modelKey, rows] of rowsByModel) {
+    popupByModel.set(modelKey, resolvePopupFields(rows));
+    // 价格表 0 价行不参与比价，全部为 0 时回退产品表 base 行
+    const priceRows = filterPricedRows(rows.filter((r) => !isBaseQuoteRow(r)));
+    const picked = priceRows.length > 0 ? pickComparisonRows(priceRows) : rows.filter(isBaseQuoteRow);
+    if (picked.length > 0) {
+      displayMP.push(...picked);
       continue;
     }
-    // 无优胜行：优先取最低价的价格表行（单个价格表上线时），否则回退产品表 base 行
-    const priced = rows.filter((r) => !(r.quoteKey || "").startsWith("base|") && toNumber(r.sellPrice) > 0);
-    if (priced.length > 0) {
-      displayMP.push(
-        priced.reduce((lo, cur) => (toNumber(cur.sellPrice) < toNumber(lo.sellPrice) ? cur : lo))
-      );
-      continue;
-    }
-    const base = rows.filter((r) => (r.quoteKey || "").startsWith("base|"));
-    if (base.length > 0) {
-      displayMP.push(...base);
-      continue;
-    }
+    // 兜底：既无价格表行也无 base 行时，取一条有价行
     const anyPriced = rows.filter((r) => toNumber(r.sellPrice) > 0);
     if (anyPriced.length > 0) displayMP.push(anyPriced[0]);
   }
@@ -369,7 +353,8 @@ async function getFlatPriceTableGroupsByCategorySlugUncached(
     }
 
     const brandId = brandIdOf(m) ?? `fallback-${brandName.toLowerCase().replace(/\s+/g, "-")}`;
-    // 优胜行展示该行自身成交价（最低价行 / 最快交期行各一行）
+    // 每行展示该行自身成交价（同型号不同货况/货期各自比价）；弹窗信息按型号统一携带
+    const modelPopup = popupByModel.get(`${m.categoryId}|${m.model}`);
     groupMap.get(groupKey)!.products.push({
       id: m.modelPriceId,
       quoteId: "", // 扁平路径下暂不走加购
@@ -391,15 +376,20 @@ async function getFlatPriceTableGroupsByCategorySlugUncached(
           : m.isWinnerPrice
             ? "lowest"
             : "fastest",
+      popupText: modelPopup?.popupText ?? null,
+      popupImage: modelPopup?.popupImage ?? null,
+      popupVideo: modelPopup?.popupVideo ?? null,
     } satisfies Product);
   }
 
-  // 组内同型号去重：Generic 行映射到品牌后可能与该品牌的同型号行同组，优先保留有价格的行
+  // 组内去重：Generic 行映射到品牌后可能与该品牌的同型号行同组；
+  // 同型号按「货况 + 货期」分行，去重键带上两者，优先保留有价格的行
   for (const g of groupMap.values()) {
     const seen = new Map<string, (typeof g.products)[number]>();
     for (const p of g.products) {
-      const prev = seen.get(p.model);
-      if (!prev || (prev.price === 0 && p.price > 0)) seen.set(p.model, p);
+      const key = `${p.model}|${(p.condition ?? "").trim().toLowerCase()}|${(p.leadTime ?? "").trim().toLowerCase()}`;
+      const prev = seen.get(key);
+      if (!prev || (prev.price === 0 && p.price > 0)) seen.set(key, p);
     }
     g.products = Array.from(seen.values());
   }

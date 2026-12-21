@@ -15,54 +15,28 @@ interface DetailData {
   modelPrices: BatchModelPrice[];
 }
 
-/** 列表数据：product_info 批次列表（含逐行系列拼装）+ 上传表单系列选项 */
+/** 列表数据：product_info 批次列表（含逐行系列拼装） */
 export async function getListData() {
-  const [batches, seriesList] = await Promise.all([
-    prisma.importBatch.findMany({
-      where: { batchType: "product_info" },
-      orderBy: { importedAt: "desc" },
-      include: {
-        series: { select: { seriesName: true, brand: { select: { brandName: true } } } },
-        admin: { select: { email: true } },
-        supplier: { select: { email: true } },
-        items: {
-          select: {
-            seriesId: true,
-            seriesName: true,
-            brandName: true,
-          },
+  const batches = await prisma.importBatch.findMany({
+    where: { batchType: "product_info" },
+    orderBy: { importedAt: "desc" },
+    include: {
+      series: { select: { seriesName: true, brand: { select: { brandName: true } } } },
+      admin: { select: { email: true } },
+      supplier: { select: { email: true } },
+      items: {
+        select: {
+          seriesId: true,
+          seriesName: true,
+          brandName: true,
         },
       },
-    }),
-    prisma.series.findMany({
-      where: { isActive: true },
-      select: {
-        seriesId: true,
-        seriesName: true,
-        sortOrder: true,
-        brand: { select: { brandName: true } },
-      },
-    }),
-  ]);
-
-  const seriesOptions = seriesList
-    .map((s) => ({
-      seriesId: s.seriesId,
-      seriesName: s.seriesName,
-      brandName: s.brand.brandName,
-      sortOrder: s.sortOrder,
-    }))
-    .sort((a, b) => {
-      const brandCmp = a.brandName.localeCompare(b.brandName);
-      if (brandCmp !== 0) return brandCmp;
-      if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
-      return a.seriesName.localeCompare(b.seriesName);
-    })
-    .map((s) => ({ seriesId: s.seriesId, seriesName: s.seriesName, brandName: s.brandName }));
+    },
+  });
 
   const listBatches = await assembleBatchListRows(batches);
 
-  return { listBatches, seriesOptions };
+  return { listBatches };
 }
 
 /**

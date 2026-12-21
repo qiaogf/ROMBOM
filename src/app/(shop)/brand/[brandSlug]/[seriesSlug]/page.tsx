@@ -5,9 +5,17 @@ import { ChevronRight } from "lucide-react";
 import { getBrandBySlug } from "@/lib/db-service";
 import { prisma } from "@/lib/prisma";
 import { isPriceCompareEnabled } from "@/lib/price-compare";
-import { FLAT_CATEGORY_SLUG } from "@/lib/db/products/queries";
+import { isPurchasableLeadtime } from "@/lib/cart-display";
+import {
+  pickComparisonRows,
+  resolvePopupFields,
+  isBaseQuoteRow,
+  filterPricedRows,
+} from "@/lib/db/products/shared";
 import { ProductPriceTable } from "@/components/ProductPriceTable";
 import type { SeriesGroup, Product } from "@/lib/db-service";
+
+const siteUrl = "https://mrobom.com";
 
 // 注意：本页不能启用 ISR（revalidate/generateStaticParams）。
 // shop layout 的 Header 通过 getCurrentUser() 读取 cookies()，
@@ -17,6 +25,105 @@ import type { SeriesGroup, Product } from "@/lib/db-service";
 
 interface PageProps {
   params: Promise<{ brandSlug: string; seriesSlug: string }>;
+  /** focus=型号（MPN）：从旧详情页 301 / 搜索结果落地时定位到该行，找不到则正常展示 */
+  searchParams: Promise<{ focus?: string | string[] }>;
+}
+
+/** focus 参数归一化（数组取首个） */
+function toFocus(value: string | string[] | undefined): string {
+  const raw = Array.isArray(value) ? value[0] : value;
+  return (raw ?? "").trim();
+}
+
+/** 货况文本 → schema.org itemCondition（识别不了就不输出该字段） */
+function toItemCondition(condition: string | null): string | undefined {
+  const c = (condition ?? "").trim().toLowerCase();
+  if (!c) return undefined;
+  if (c.includes("refurb")) return "https://schema.org/RefurbishedCondition";
+  if (c.includes("used") || c.includes("open box")) return "https://schema.org/UsedCondition";
+  if (c.includes("new")) return "https://schema.org/NewCondition";
+  return undefined;
+}
+
+/**
+ * 系列页结构化数据：ProductGroup + 本系列全部型号 Offer。
+ * 型号不再是独立页面，型号搜索流量统一由本页承接。
+ *   - 一个型号（MPN）= 一个 Product；不同货况/交期 → 多条 Offer（各自带价格、货况、交期）
+ *   - 货况与交期完全相同的供货条目只保留最低价一条 Offer
+ *   - URL 不带 focus 参数（focus 仅为前端定位提示，canonical 也不含它）
+ */
+function buildSeriesJsonLd(params: {
+  brandName: string;
+  brandSlug: string;
+  seriesName: string;
+  seriesSlug: string;
+  description: string | null;
+  products: Product[];
+}) {
+  const pageUrl = `${siteUrl}/brand/${encodeURIComponent(params.brandSlug)}/${encodeURIComponent(params.seriesSlug)}`;
+
+  // 型号 → 供货条目；0 价型号是 RFQ 询价，不输出 price=0 的 Offer
+  const byModel = new Map<string, Product[]>();
+  for (const p of params.products) {
+    if (p.price <= 0) continue;
+    const list = byModel.get(p.model);
+    if (list) list.push(p);
+    else byModel.set(p.model, [p]);
+  }
+
+  const variants = [...byModel.entries()].map(([model, rows]) => {
+    // 同一「货况 + 交期」只保留最低价一条，避免重复 Offer
+    const bestByCombo = new Map<string, Product>();
+    for (const row of rows) {
+      const key = `${(row.condition ?? "").trim().toLowerCase()}|${(row.leadTime ?? "").trim().toLowerCase()}`;
+      const prev = bestByCombo.get(key);
+      if (!prev || row.price < prev.price) bestByCombo.set(key, row);
+    }
+    const offers = [...bestByCombo.values()].map((row) => {
+      const itemCondition = toItemCondition(row.condition ?? null);
+      return {
+        "@type": "Offer" as const,
+        priceCurrency: "USD",
+        price: row.price.toFixed(2),
+        availability: isPurchasableLeadtime(row.leadTime)
+          ? "https://schema.org/InStock"
+          : "https://schema.org/OutOfStock",
+        ...(itemCondition ? { itemCondition } : {}),
+        url: `${pageUrl}?focus=${encodeURIComponent(model)}`,
+        // 货况 / 交期为自由文本：用 additionalProperty 原样带出，供搜索摘要展示
+        additionalProperty: [
+          ...(row.condition
+            ? [{ "@type": "PropertyValue" as const, name: "Condition", value: row.condition }]
+            : []),
+          ...(row.leadTime
+            ? [{ "@type": "PropertyValue" as const, name: "LeadTime", value: row.leadTime }]
+            : []),
+        ],
+      };
+    });
+
+    const head = rows[0];
+    return {
+      "@type": "Product" as const,
+      sku: model,
+      mpn: model,
+      name: head.name,
+      description: head.description || undefined,
+      brand: { "@type": "Brand", name: params.brandName },
+      offers: offers.length === 1 ? offers[0] : offers,
+    };
+  });
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "ProductGroup",
+    name: `${params.brandName} ${params.seriesName}`,
+    description: params.description || undefined,
+    productGroupID: params.seriesSlug,
+    brand: { "@type": "Brand", name: params.brandName },
+    url: pageUrl,
+    ...(variants.length > 0 ? { hasVariant: variants } : {}),
+  };
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -31,8 +138,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default async function SeriesDetailPage({ params }: PageProps) {
+export default async function SeriesDetailPage({ params, searchParams }: PageProps) {
   const { brandSlug, seriesSlug } = await params;
+  const focusModel = toFocus((await searchParams).focus);
   const seriesName = decodeURIComponent(seriesSlug);
 
   const brand = await getBrandBySlug(brandSlug);
@@ -94,7 +202,6 @@ export default async function SeriesDetailPage({ params }: PageProps) {
     );
   }
 
-  let mappedProducts: Product[];
   const displaySeriesName = seriesRecord?.seriesName || seriesName;
   const displaySeriesDesc = seriesRecord?.description || null;
 
@@ -130,7 +237,7 @@ export default async function SeriesDetailPage({ params }: PageProps) {
     // 特殊类目：seriesId=null 的 ModelPrice，按 brandId 过滤
     // 同时过滤 brandId + categoryId（防止多个特殊类目混在一起）
     const catBrandLinks = await prisma.categoryBrand.findMany({
-      where: { brandId: brand.id, category: { slug: { not: FLAT_CATEGORY_SLUG } } },
+      where: { brandId: brand.id, category: { slug: { not: "discontinued" } } },
       select: { categoryId: true },
     });
     const categoryIds = catBrandLinks.map((cb) => cb.categoryId);
@@ -148,31 +255,33 @@ export default async function SeriesDetailPage({ params }: PageProps) {
     modelPrices = [];
   }
 
-  // 同一 model 有多条价格行时按开关收敛展示行：
-  // 开：有 winner 只显示 winner，否则显示 sellPrice>0 的行；关：只显示 base| 行且 sellPrice>0
-  const displayModelPrices: typeof modelPrices = (() => {
-    const byModel = new Map<string, typeof modelPrices>();
-    for (const mp of modelPrices) {
-      if (!byModel.has(mp.model)) byModel.set(mp.model, []);
-      byModel.get(mp.model)!.push(mp);
+  // 同一型号多行时的展示规则（与系列/类目/品牌页共用同一套 helper）：
+  //   比价开 → 有价格表行则按「货况 + 货期」分行比价（同组合取最低价）
+  //   比价关 → 只显示产品表 base 行的 Unit Price（0 价不展示）
+  const byModel = new Map<string, typeof modelPrices>();
+  for (const mp of modelPrices) {
+    if (!byModel.has(mp.model)) byModel.set(mp.model, []);
+    byModel.get(mp.model)!.push(mp);
+  }
+  const displayModelPrices: typeof modelPrices = [];
+  // 弹窗三列：价格表非空覆盖产品表同型号（逐字段回退）
+  const popupByModel = new Map<string, ReturnType<typeof resolvePopupFields>>();
+  for (const [model, rows] of byModel) {
+    popupByModel.set(model, resolvePopupFields(rows));
+    if (!compareEnabled) {
+      displayModelPrices.push(
+        ...rows.filter((mp) => isBaseQuoteRow(mp) && mp.sellPrice.toNumber() > 0)
+      );
+      continue;
     }
-    const out: typeof modelPrices = [];
-    for (const rows of byModel.values()) {
-      if (!compareEnabled) {
-        out.push(
-          ...rows.filter(
-            (mp) => (mp.quoteKey || "").startsWith("base|") && mp.sellPrice.toNumber() > 0
-          )
-        );
-      } else {
-        const winners = rows.filter((mp) => mp.isWinnerPrice || mp.isWinnerLeadTime);
-        out.push(
-          ...(winners.length > 0 ? winners : rows.filter((mp) => mp.sellPrice.toNumber() > 0))
-        );
-      }
-    }
-    return out;
-  })();
+    // 价格表 0 价行不参与比价，全部为 0 时回退产品表 base 行
+    const priceRows = filterPricedRows(rows.filter((mp) => !isBaseQuoteRow(mp)));
+    displayModelPrices.push(
+      ...(priceRows.length > 0
+        ? pickComparisonRows(priceRows)
+        : rows.filter((mp) => isBaseQuoteRow(mp) && mp.sellPrice.toNumber() > 0))
+    );
+  }
 
   // 兜底：如果仍无 ModelPrice 且无 Product → 404
   if (displayModelPrices.length === 0 && products.length === 0) notFound();
@@ -183,9 +292,10 @@ export default async function SeriesDetailPage({ params }: PageProps) {
       .map((p) => [p.model, p])
   );
 
-  mappedProducts = [
+  const mappedProducts: Product[] = [
     ...displayModelPrices.map((mp): Product => {
       const info = productInfoMap.get(mp.model);
+      const popup = popupByModel.get(mp.model);
       return {
         id: mp.modelPriceId,
         name: info?.productName || mp.productName,
@@ -209,6 +319,9 @@ export default async function SeriesDetailPage({ params }: PageProps) {
               : mp.isWinnerLeadTime
                 ? "fastest"
                 : undefined,
+        popupText: popup?.popupText ?? null,
+        popupImage: popup?.popupImage ?? null,
+        popupVideo: popup?.popupVideo ?? null,
       };
     }),
     ...products
@@ -242,8 +355,22 @@ export default async function SeriesDetailPage({ params }: PageProps) {
     products: mappedProducts,
   }];
 
+  // ProductGroup：本系列全部型号 Offer（型号搜索承接）
+  const seriesJsonLd = buildSeriesJsonLd({
+    brandName: brand.name,
+    brandSlug,
+    seriesName: displaySeriesName,
+    seriesSlug,
+    description: displaySeriesDesc,
+    products: mappedProducts,
+  });
+
   return (
     <div className="flex-1 min-h-0 overflow-y-scroll main-scrollbar">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(seriesJsonLd) }}
+      />
       <div className="h-0.5 bg-amber-400 shrink-0"></div>
       <div className="px-3 sm:px-4 pt-3 pb-8">
         {/* Breadcrumb + 总 SKU */}
@@ -262,8 +389,12 @@ export default async function SeriesDetailPage({ params }: PageProps) {
           )}
         </div>
 
-        {/* 型号价格表 */}
-        <ProductPriceTable seriesGroups={seriesGroups} showSeriesHeader={false} />
+        {/* 型号价格表：focus 命中时滚动并高亮该型号行（找不到则正常展示） */}
+        <ProductPriceTable
+          seriesGroups={seriesGroups}
+          showSeriesHeader={false}
+          focusModel={focusModel}
+        />
       </div>
     </div>
   );

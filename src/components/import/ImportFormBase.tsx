@@ -19,16 +19,8 @@ import {
   type ImportResultStructured,
 } from "@/lib/import-form";
 
-interface SeriesOption {
-  seriesId: string;
-  seriesName: string;
-  brandName: string;
-}
-
 interface ImportFormBaseProps {
   batchType: "product_info" | "price";
-  /** Reserved for API compatibility; not used by the form itself. */
-  seriesOptions?: SeriesOption[];
   /** 标题行文案（如 Upload Products File / Upload Price File） */
   title: string;
   /** 标题行右侧操作区（Template / 比价按钮等） */
@@ -37,7 +29,6 @@ interface ImportFormBaseProps {
 
 export function ImportFormBase({
   batchType,
-  seriesOptions: _seriesOptions,
   title,
   headerActions,
 }: ImportFormBaseProps) {
