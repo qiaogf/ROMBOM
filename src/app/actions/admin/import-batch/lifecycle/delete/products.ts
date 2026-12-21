@@ -20,16 +20,30 @@ export async function replaceBrandProducts(
   try {
     const result = await prisma.$transaction(
       async (tx) => {
+        // On Sale 分类是独立专区数据（多品牌、无系列），与非 On Sale 数据互不干扰：
+        //   · 常规产品表 → 只覆盖同品牌「非 On Sale」分类的旧产品，绝不动 On Sale 行
+        //   · On Sale 专用文件 → 只覆盖同品牌的 On Sale 分类，绝不动常规产品
+        const onSaleCategory = await tx.category.findFirst({
+          where: { slug: "on-sale" },
+          select: { categoryId: true },
+        });
+        const onSaleCategoryId = onSaleCategory?.categoryId ?? null;
+
         // 1. 新文件按品牌 → 产品名 → 型号 建立保留清单
         const newRows = await tx.modelPrice.findMany({
           where: { importBatchId: newImportBatchId },
-          select: { brandId: true, productName: true, model: true, seriesId: true },
+          select: { brandId: true, productName: true, model: true, seriesId: true, categoryId: true },
         });
         const keepByBrand = new Map<string, Map<string, Set<string>>>();
         const currentSeriesIds = new Set<string>();
+        // 新文件里含 On Sale 行的品牌（视为 On Sale 专用文件）
+        const onSaleBrandIds = new Set<string>();
         for (const row of newRows) {
           if (row.seriesId) currentSeriesIds.add(row.seriesId);
           if (!row.brandId) continue;
+          if (onSaleCategoryId && row.categoryId === onSaleCategoryId) {
+            onSaleBrandIds.add(row.brandId);
+          }
           let names = keepByBrand.get(row.brandId);
           if (!names) {
             names = new Map();
@@ -69,9 +83,16 @@ export async function replaceBrandProducts(
           const namesMap = keepByBrand.get(brandId);
           if (!namesMap) continue;
           const names = [...namesMap.keys()];
+          // 分类覆盖范围：On Sale 专用文件 → 只动 On Sale 分类；常规产品表 → 只动非 On Sale 分类
+          const categoryScope = onSaleCategoryId
+            ? onSaleBrandIds.has(brandId)
+              ? { categoryId: onSaleCategoryId }
+              : { categoryId: { not: onSaleCategoryId } }
+            : {};
           const baseWhere = {
             importBatchId: { in: oldIds },
             brandId,
+            ...categoryScope,
             OR: [
               { productName: { notIn: names } },
               ...[...namesMap.entries()].map(([name, models]) => ({
@@ -130,10 +151,14 @@ export async function replaceBrandProducts(
         //    - 已无任何型号的旧系列：删除；
         //    - 仅剩下架型号（通常因历史订单而保留）的旧系列：停用，不丢历史关联；
         //    - 被待确认批次引用的空系列：保护，避免破坏后续上线。
-        const brandSeries = await tx.series.findMany({
-          where: { brandId: { in: brandIds } },
-          select: { seriesId: true, brandId: true, categoryId: true, isActive: true },
-        });
+        //    On Sale 文件不建系列，对账时跳过这些品牌，避免误删其常规系列。
+        const seriesBrandIds = brandIds.filter((id) => !onSaleBrandIds.has(id));
+        const brandSeries = seriesBrandIds.length > 0
+          ? await tx.series.findMany({
+              where: { brandId: { in: seriesBrandIds } },
+              select: { seriesId: true, brandId: true, categoryId: true, isActive: true },
+            })
+          : [];
         for (const series of brandSeries) {
           categoryBrandPairs.set(`${series.brandId}|${series.categoryId}`, {
             brandId: series.brandId,
