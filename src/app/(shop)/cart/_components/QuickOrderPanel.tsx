@@ -45,8 +45,8 @@ async function readExcelEntries(file: File): Promise<CartModelLookupInput[]> {
     defval: "",
   });
   const textRows = rows.map((row) => row.map((cell) => String(cell ?? "")));
-  const isModelHeader = (cell: string) => /^(model|model\s*no\.?|型号|订货号)$/i.test(cell.trim());
-  const isQuantityHeader = (cell: string) => /^(qty|quantity|数量|采购数量)$/i.test(cell.trim());
+  const isModelHeader = (cell: string) => /^(model|model\s*no\.?|part\s*number)$/i.test(cell.trim());
+  const isQuantityHeader = (cell: string) => /^(qty|quantity)$/i.test(cell.trim());
   const headerRow = textRows.findIndex((row) => row.some((cell) => isModelHeader(cell)));
   const modelColumn = headerRow >= 0 ? textRows[headerRow].findIndex(isModelHeader) : 0;
   const quantityColumn = headerRow >= 0 ? textRows[headerRow].findIndex(isQuantityHeader) : 1;

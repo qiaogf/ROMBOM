@@ -22,10 +22,10 @@ export function OrderListTable({
 }: OrderListTableProps) {
   return (
     <div className="border border-slate-200 rounded bg-white overflow-hidden">
-      {/* scrollbar-gutter:stable — 左右两栏始终预留同宽滚动条空间，避免一侧出竖向滚动条时列宽被压窄 */}
+      {/* scrollbar-gutter:stable — reserve equal scrollbar space in both panes so a vertical scrollbar in one doesn't compress the other's columns */}
       <div className="overflow-auto max-h-[70dvh] [scrollbar-gutter:stable]">
-        {/* min-w：窄屏（手机）下保持各列最小宽度，超出走横向滚动；
-            否则 table-fixed 会把 TOTAL 列压到 30px 左右，金额溢出与 DATE 列重叠 */}
+        {/* min-w: keep each column's minimum width on narrow screens (mobile), overflow scrolls horizontally;
+            otherwise table-fixed squeezes the TOTAL column to ~30px and the amount overflows into DATE */}
         <table className="w-full table-fixed text-xs min-w-[760px]">
           <colgroup>
             <col className="w-[10%]" />

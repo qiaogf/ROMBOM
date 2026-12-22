@@ -233,8 +233,8 @@ export function ImportBatchDetail({ batch, items, modelPrices, backHref }: Impor
         <div />
       </div>
 
-      {/* 不套内层 overflow 容器：横向滚动交给页面级固定高度的滚动容器，
-          横向滚动条始终固定在面板底部可见，无需先滚到底 */}
+      {/* No inner overflow wrapper: horizontal scrolling is delegated to the page-level fixed-height scroll container,
+          so the horizontal scrollbar stays pinned at the panel bottom without needing to scroll down first */}
       <div className="bg-white border border-slate-200 rounded-lg">
         <table className="w-full min-w-[680px] text-[11px]">
           <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">

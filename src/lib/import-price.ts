@@ -77,44 +77,42 @@ export async function parseExcel(buffer: Buffer): Promise<string[][]> {
 }
 
 /**
- * Header alias map — canonical name → list of accepted aliases (English + Chinese).
+ * Header alias map — canonical name → list of accepted aliases.
  * Union of admin and supplier templates. Canonical keys not used by a route
  * (e.g. "qty" for admin) are simply ignored by that route's REQUIRED check.
  */
 const HEADER_ALIASES: Record<string, string[]> = {
-  productname: ["productname", "name", "product", "名称", "产品名称", "产品名"],
-  model: ["model", "modelno", "modelnumber", "partnumber", "型号"],
-  description: ["description", "desc", "描述", "产品描述"],
-  origin: ["origin", "产地", "原产地", "生产地", "placeoforigin", "countryoforigin"],
-  certification: ["certification", "certifications", "cert", "认证", "认证信息", "证书", "certificate"],
-  brandname: ["brand", "brandname", "品牌", "品牌名称"],
-  category: ["category", "categoryname", "productcategory", "品类", "类别", "分类", "产品分类"],
-  series: ["series", "系列", "系列slug"],
-  condition: ["productcondition", "condition", "产品状况", "产品情况", "状况"],
-  length: ["length", "长", "长度"],
-  width: ["width", "宽", "宽度"],
-  height: ["height", "高", "高度"],
-  diameter: ["diameter", "直径"],
-  dimensionunit: ["dimensionunit", "dimension", "尺寸单位"],
-  weight: ["weight", "重量", "产品重量"],
-  packingweight: ["packingweight", "packing", "包装重量", "包装重"],
-  weightunit: ["weightunit", "重量单位"],
-  batteryattributes: ["batteryattributes", "battery", "电池", "电池属性"],
-  datasheetlink: ["datasheetlink", "datasheet", "数据手册", "规格书"],
-  costprice: ["costprice", "cost", "成本价", "成本"],
-  unitprice: ["unitprice", "price", "单价", "价格"],
-  sellprice: ["sellprice", "售价", "销售价"],
-  markup: ["markup", "加价", "加价率", "毛利率", "利润率"],
-  moq: ["moq", "quantity", "qty", "数量", "起订量", "最小起订量"],
-  // "qty" 列在新模板中作为客户建议采购数量（区别于 MOQ），但 schema 不存储，仅做展示参考
+  productname: ["productname", "name", "product"],
+  model: ["model", "modelno", "modelnumber", "partnumber"],
+  description: ["description", "desc"],
+  origin: ["origin", "placeoforigin", "countryoforigin"],
+  certification: ["certification", "certifications", "cert", "certificate"],
+  brandname: ["brand", "brandname"],
+  category: ["category", "categoryname", "productcategory"],
+  series: ["series"],
+  condition: ["productcondition", "condition"],
+  length: ["length"],
+  width: ["width"],
+  height: ["height"],
+  diameter: ["diameter"],
+  dimensionunit: ["dimensionunit", "dimension"],
+  weight: ["weight"],
+  packingweight: ["packingweight", "packing"],
+  weightunit: ["weightunit"],
+  batteryattributes: ["batteryattributes", "battery"],
+  datasheetlink: ["datasheetlink", "datasheet"],
+  costprice: ["costprice", "cost"],
+  unitprice: ["unitprice", "price"],
+  sellprice: ["sellprice"],
+  markup: ["markup"],
+  moq: ["moq", "quantity", "qty"],
   qty: ["qty"],
-  unit: ["unit", "uom", "单位", "计量单位"],
-  stockstatus: ["stockstatus", "status", "stock", "货况", "库存状态", "货况选项"],
-  leadtime: ["leadtime", "deliverytime", "delivery", "货期", "交期", "交货期"],
-  // 弹窗三列：产品表与价格表模板共用；价格表非空时覆盖产品表同型号
-  popuptext: ["popuptext", "popup", "弹窗文字", "弹窗内容", "弹窗"],
-  popupimage: ["popupimage", "popupimg", "弹窗图片", "弹窗图片链接"],
-  popupvideo: ["popupvideo", "弹窗视频", "弹窗视频链接"],
+  unit: ["unit", "uom"],
+  stockstatus: ["stockstatus", "status", "stock"],
+  leadtime: ["leadtime", "deliverytime", "delivery"],
+  popuptext: ["popuptext", "popup"],
+  popupimage: ["popupimage", "popupimg"],
+  popupvideo: ["popupvideo"],
 };
 
 /** Normalize header text: lowercase + strip whitespace/underscores/punct. */
@@ -157,8 +155,8 @@ export function normalizeLeadtime(value: string | null | undefined): string {
   const v = (value ?? "").trim();
   if (!v) return "In Stock";
   const t = v.toLowerCase();
-  if (t.includes("out of stock") || v.includes("缺货")) return "Out of Stock";
-  if (t.includes("stock") || v.includes("现货")) return "In Stock";
+  if (t.includes("out of stock")) return "Out of Stock";
+  if (t.includes("stock")) return "In Stock";
   return v;
 }
 

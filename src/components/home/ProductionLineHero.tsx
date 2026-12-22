@@ -274,11 +274,11 @@ export default function ProductionLineHero({ dbData, alt, loading, fetchPriority
                   panelBottom ? "items-end" : "items-start"
                 } ${panelLeft ? "flex-row-reverse" : ""}`}
                 >
-                {/* 每级各自成卡片：背景与边框只包住本级实际选项，
-                    选项少的一级不会留出空白底；空级不渲染。
-                    各列保持自然高度：面板向下展开时上对齐、向上展开时下对齐，
-                    上级列不随下级列高度拉伸；向左展开时 row-reverse，父列贴近热点。
-                    左展开时边框只画在间隔一侧，避免两列并排出现双线 */}
+                {/* Each level is its own card: background and border wrap only that level's actual options,
+                    so a level with few options doesn't leave blank space below; empty levels are not rendered.
+                    Columns keep natural height: top-aligned when panel expands downward, bottom-aligned when upward;
+                    the parent column does not stretch with the child column height; left-expand uses row-reverse so the parent stays near the hotspot.
+                    On left-expand the border is drawn only on the gap side to avoid a double line between two adjacent columns */}
                 {columns.map((nodes, depth) =>
                   nodes.length === 0 ? null : (
                     <div
@@ -357,11 +357,11 @@ export default function ProductionLineHero({ dbData, alt, loading, fetchPriority
                 onClick={(e) => e.stopPropagation()}
                 className="max-h-[82dvh] w-max max-w-full overflow-hidden"
               >
-                {/* 无顶部栏/返回/关闭按钮：点非菜单区域（透明遮罩）即关闭，与桌面 hover 离开关闭一致 */}
+                {/* No top bar / back / close button: click outside the menu (transparent overlay) to close, consistent with desktop hover-leave close */}
 
-                {/* 各列从左往右逐级展开，列宽自适应字符、不占满行；
-                    每级各自成卡片，背景只包住本级实际选项，空级不渲染；
-                    底部抽屉锚定屏幕下缘，各列统一底边对齐 */}
+                {/* Columns expand level by level left to right, width auto-fits content, does not fill the row;
+                    each level is its own card, background wraps only that level's actual options, empty levels not rendered;
+                    bottom drawer anchors to the screen bottom edge, all columns bottom-aligned */}
                 <div className="max-h-[64dvh] overflow-x-auto">
                   <div className="flex w-max items-end p-1">
                     {drawerColumns.map((nodes, depth) =>

@@ -149,9 +149,9 @@ export default async function PurchaseOrderListPage({
         </div>
       </div>
 
-      {/* 右半：明细行（列结构与 Sales 明细对齐）。
-          ?sales= → 该销售订单对应的所有采购订单明细（每 PO 一块，各带合计）；
-          ?id=    → 仅该采购订单明细 */}
+      {/* Right pane: detail rows (column structure aligned with Sales detail).
+          ?sales= → all purchase order details for that sales order (one block per PO, each with subtotal);
+          ?id=    → only that purchase order's details */}
       <div className="min-w-0 flex flex-col min-h-0">
         <div className="min-h-0 flex-1 overflow-auto">
           {salesOrderPOs ? (

@@ -9,7 +9,7 @@ function hashPassword(password: string): string {
 }
 
 async function main() {
-  console.log("🌱 种子数据初始化...");
+  console.log("🌱 Initializing seed data...");
 
   const adminEmail = "admin@b2b-store.com";
   const adminPassword = "Admin@12345";
@@ -21,13 +21,13 @@ async function main() {
     create: {
       email: adminEmail,
       passwordHash: adminHash,
-      name: "系统管理员",
+      name: "System Admin",
       role: "superadmin",
       isActive: true,
     },
   });
-  console.log(`✅ 管理员账号: ${admin.email} (${admin.adminId})`);
-  console.log(`   密码: ${adminPassword}`);
+  console.log(`✅ Admin account: ${admin.email} (${admin.adminId})`);
+  console.log(`   Password: ${adminPassword}`);
 
   const customerEmail = "customer@b2b-store.com";
   const customerPassword = "Customer@123";
@@ -40,19 +40,19 @@ async function main() {
       email: customerEmail,
       passwordHash: customerHash,
       companyName: "Global Trade Co.",
-      contactName: "张三",
+      contactName: "John Smith",
       phone: "+86-138-0000-0000",
       taxId: "TAX-1234567890",
       isActive: true,
     },
   });
-  console.log(`✅ 客户账号: ${customer.email} (${customer.customerId})`);
-  console.log(`   密码: ${customerPassword}`);
+  console.log(`✅ Customer account: ${customer.email} (${customer.customerId})`);
+  console.log(`   Password: ${customerPassword}`);
 
-  console.log("\n✅ 种子数据初始化完成！");
-  console.log("\n📋 账号信息:");
-  console.log("  管理员: admin@b2b-store.com / Admin@12345");
-  console.log("  客户:   customer@b2b-store.com / Customer@123");
+  console.log("\n✅ Seed data initialization complete!");
+  console.log("\n📋 Account info:");
+  console.log("  Admin:    admin@b2b-store.com / Admin@12345");
+  console.log("  Customer: customer@b2b-store.com / Customer@123");
 }
 
 main()

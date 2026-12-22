@@ -1,13 +1,13 @@
 // =================================================================
-// Prisma Schema — 跨境 MRO 工业品独立站
-// DB: Neon Postgres (dev + prod, via DATABASE_URL；建表用 prisma db push，SQLite 历史数据已迁入)
-// 业务关系:
-//   Category ↔ Brand (多对多)
-//   Supplier → Brand (一对多, 品牌归属供应商)
-//   Brand → Series (一对多)
-//   Series → ModelPrice (一对多)
-//   供应商只能操作自己 Brand 下属 Series / ModelPrice
-// 价格: Decimal 禁止 float; 主键: cuid; 全表: createdAt + updatedAt
+// Prisma Schema — Cross-border MRO Industrial Products Standalone Site
+// DB: Neon Postgres (dev + prod, via DATABASE_URL; tables created with prisma db push, SQLite legacy data migrated)
+// Business relationships:
+//   Category <-> Brand (many-to-many)
+//   Supplier -> Brand (one-to-many, brands belong to suppliers)
+//   Brand -> Series (one-to-many)
+//   Series -> ModelPrice (one-to-many)
+//   Suppliers can only operate on Series / ModelPrice under their own Brand
+// Pricing: Decimal (no float); primary key: cuid; all tables: createdAt + updatedAt
 // =================================================================
 
 generator client {
@@ -30,8 +30,8 @@ enum ProductStatus {
 }
 
 enum BatchType {
-  product_info  // Import Products：产品属性文件（17 列）
-  price         // Model Prices：价格文件（9 列）
+  product_info  // Import Products: product attribute file (17 columns)
+  price         // Model Prices: price file (9 columns)
 }
 
 enum OrderStatus {
@@ -44,10 +44,10 @@ enum OrderStatus {
 }
 
 // =================================================================
-// 1. 用户与认证 (Admin / Supplier / Customer 三类角色隔离)
+// 1. Users & Authentication (Admin / Supplier / Customer role isolation)
 // =================================================================
 
-/// 管理员 — 后台全权限
+/// Admin — full backend access
 model AdminUser {
   adminId      String         @id @default(cuid())
   email        String         @unique
@@ -65,11 +65,11 @@ model AdminUser {
   @@index([email])
 }
 
-/// 客户 — 前台购物
+/// Customer — frontend shopping
 model Customer {
   customerId   String           @id @default(cuid())
   email        String           @unique
-  buyerNo      String?          // Buyer ID：超级管理员维护的客户编号
+  buyerNo      String?          // Buyer ID: customer number maintained by super admin
   passwordHash String
   firstName    String?
   lastName     String?
@@ -83,7 +83,7 @@ model Customer {
   address      String?
   zip          String?
   paymentMethod String?
-  level        Int              @default(0)   // 客户评级 0-5：数字越大等级越高
+  level        Int              @default(0)   // customer rating 0-5: higher number = higher level
   lastLoginAt  DateTime?
   isActive     Boolean          @default(true)
   createdAt    DateTime         @default(now())
@@ -91,17 +91,17 @@ model Customer {
   cart         Cart[]
   salesOrders  SalesOrder[]
   sessions     Session[]
-  apiAccount   ApiAccount?   // 一对一：客户的对外 API 密钥账户（仅启用客户可开通）
+  apiAccount   ApiAccount?   // one-to-one: customer's external API key account (only active customers can enable)
 
   @@index([email])
 }
 
-/// 供应商 — 实体与登录账号合一
+/// Supplier — entity and login account combined
 model Supplier {
   supplierId     String          @id @default(cuid())
   email          String          @unique
   passwordHash   String
-  supplierNo     String?         // Supplier ID（工号），由超级管理员在后台维护
+  supplierNo     String?         // Supplier ID (employee number), maintained by super admin in backend
   supplierName   String
   name           String?
   contactInfo    String?
@@ -115,8 +115,8 @@ model Supplier {
   bankInfo       String?
   isActive       Boolean         @default(true)
   sortOrder      Int             @default(0)
-  priorityWeight   Int           @default(0)   // 优先权重：值越小优先级越高（同价时选用）
-  qualificationLevel Int         @default(0)   // 资质等级 0-5：0=未审核不分配PO，数字越大优先级越高
+  priorityWeight   Int           @default(0)   // priority weight: lower value = higher priority (picked when prices equal)
+  qualificationLevel Int         @default(0)   // qualification level 0-5: 0 = un-reviewed, no PO assigned; higher = higher priority
   lastLoginAt    DateTime?
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
@@ -130,8 +130,8 @@ model Supplier {
   @@index([email])
 }
 
-/// 导入批次 — 一次上传的价格文件
-/// 审核流程：所有新批次 approvalStatus=pending，管理员确认后(approved)才将 items 回放上线
+/// Import Batch — one uploaded price file
+/// Review flow: all new batches have approvalStatus=pending; items are replayed live only after admin confirms (approved)
 model ImportBatch {
   importBatchId  String      @id @default(cuid())
   fileName       String
@@ -139,12 +139,12 @@ model ImportBatch {
   batchType      BatchType   @default(product_info) // product_info | price
   adminId        String?
   supplierId     String?
-  seriesId       String?     // 该文件归属的系列
+  seriesId       String?     // series this file belongs to
   recordCount    Int         @default(0)
   errorCount     Int         @default(0)
   importedAt     DateTime    @default(now())
-  approvalStatus String      @default("approved") // "pending" | "approved"（历史批次默认 approved 保持上线）
-  selfOrderAll   Boolean     @default(false) // 文件级 Self 主开关：true = 本文件全部型号客户可自助下单
+  approvalStatus String      @default("approved") // "pending" | "approved" (legacy batches default to approved to stay live)
+  selfOrderAll   Boolean     @default(false) // file-level Self master switch: true = all models in this file can be self-ordered by customers
   approvedAt     DateTime?
   approvedById   String?
   series         Series?     @relation(fields: [seriesId], references: [seriesId], onDelete: SetNull)
@@ -163,44 +163,44 @@ model ImportBatch {
   @@index([supplierId])
 }
 
-/// 导入批次暂存行 — 待确认文件解析出的每行数据；确认通过后回放到 ModelPrice/Product/SupplierQuote
+/// Import Batch Staging Row — each row parsed from a pending file; replayed to ModelPrice/Product/SupplierQuote after confirmation
 model ImportBatchItem {
   itemId        String      @id @default(cuid())
   importBatchId String
   rowNumber     Int
-  seriesId      String?     // 该行 CSV Series 列解析出的系列，未匹配则为 null（暂存新建系列）
-  seriesName    String?     // CSV Series 列未匹配已有系列时暂存的系列名（确认后创建）
-  categoryName  String?     // CSV Category 列暂存内容（确认后匹配或创建品类）
+  seriesId      String?     // series parsed from this row's CSV Series column; null if unmatched (staged for new series)
+  seriesName    String?     // series name staged when CSV Series column doesn't match an existing series (created on confirm)
+  categoryName  String?     // CSV Category column staged content (matched or category created on confirm)
   productName   String
   model         String
   slug          String
-  // 批次内去重键：Category|Model|Condition|Leadtime
+  // in-batch dedupe key: Category|Model|Condition|Leadtime
   dedupeKey     String?
   description   String?
   unit          String
   costPrice     Decimal @db.Decimal(18, 4)
   sellPrice     Decimal @db.Decimal(18, 4)
-  markup        Decimal? @db.Decimal(18, 4) // 加价百分比（%），null 表示未加价
+  markup        Decimal? @db.Decimal(18, 4) // markup percentage (%), null = no markup
   moq           Int
-  condition     String?       // Product Condition（CSV 自由文本）
-  origin        String?       // 产地
-  certification String?      // 认证信息
-  length        Decimal? @db.Decimal(18, 4) // 长
-  width         Decimal? @db.Decimal(18, 4) // 宽
-  height        Decimal? @db.Decimal(18, 4) // 高
-  diameter      Decimal? @db.Decimal(18, 4) // 直径
-  dimensionUnit String?      // 尺寸单位
-  weight        Decimal? @db.Decimal(18, 4) // 重量
-  packingWeight Decimal? @db.Decimal(18, 4) // 包装重量
-  weightUnit    String?      // 重量单位
-  batteryAttributes String?  // 电池属性
-  datasheetLink String?      // 数据手册链接
-  popupText     String?      // 弹窗文字
-  popupImage    String?      // 弹窗图片链接
-  popupVideo    String?      // 弹窗视频链接
-  brandName     String?      // 品牌名称（CSV 填写，冗余于 series.brand）
-  leadTime      String?      // Leadtime（统一字段：In Stock / Out of Stock / 交期文本）
-  selfOrder     Boolean     @default(false) // 行级 Self：true = 该型号客户可自助下单
+  condition     String?       // Product Condition (CSV free text)
+  origin        String?       // country of origin
+  certification String?      // certification info
+  length        Decimal? @db.Decimal(18, 4) // length
+  width         Decimal? @db.Decimal(18, 4) // width
+  height        Decimal? @db.Decimal(18, 4) // height
+  diameter      Decimal? @db.Decimal(18, 4) // diameter
+  dimensionUnit String?      // dimension unit
+  weight        Decimal? @db.Decimal(18, 4) // weight
+  packingWeight Decimal? @db.Decimal(18, 4) // packing weight
+  weightUnit    String?      // weight unit
+  batteryAttributes String?  // battery attributes
+  datasheetLink String?      // datasheet link
+  popupText     String?      // popup text
+  popupImage    String?      // popup image link
+  popupVideo    String?      // popup video link
+  brandName     String?      // brand name (filled in CSV, redundant with series.brand)
+  leadTime      String?      // Leadtime (unified field: In Stock / Out of Stock / leadtime text)
+  selfOrder     Boolean     @default(false) // row-level Self: true = this model can be self-ordered by customers
   createdAt     DateTime    @default(now())
   importBatch   ImportBatch @relation(fields: [importBatchId], references: [importBatchId], onDelete: Cascade)
 
@@ -221,7 +221,7 @@ model Session {
   @@index([expiresAt])
 }
 
-/// 系统级键值配置 — 全局开关等（如 priceCompareEnabled = "true"/"false"）
+/// System-level key-value config — global switches etc. (e.g. priceCompareEnabled = "true"/"false")
 model SystemSetting {
   key       String   @id
   value     String
@@ -229,32 +229,32 @@ model SystemSetting {
 }
 
 // =================================================================
-// 2. 供应商与品牌
+// 2. Suppliers & Brands
 // =================================================================
 
-/// 品牌 — 归属一个 Supplier; 与 Category 多对多
+/// Brand — belongs to one Supplier; many-to-many with Category
 model Brand {
   brandId     String          @id @default(cuid())
   brandName   String          @unique
   slug        String          @unique
   logo        String?
   description String?
-  supplierId  String?         // 品牌可选归属一个供应商（管理员自建品牌可为空）
+  supplierId  String?         // brand may optionally belong to a supplier (admin-created brands can be null)
   sortOrder   Int             @default(0)
   isActive    Boolean         @default(true)
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
   supplier    Supplier?       @relation(fields: [supplierId], references: [supplierId])
-  series      Series[]        // 品牌 → 系列 (一对多)
-  categories  CategoryBrand[] // 品牌 ↔ 品类 (多对多)
-  products    Product[]       // 兼容旧 Product 关系
-  modelPrices ModelPrice[]    // 无系列的型号价格直接归品牌
-  hotspots    HotspotBrand[]       // 品牌 ↔ 热点（多选关联）
+  series      Series[]        // Brand -> Series (one-to-many)
+  categories  CategoryBrand[] // Brand <-> Category (many-to-many)
+  products    Product[]       // legacy Product relation
+  modelPrices ModelPrice[]    // model prices without a series belong directly to brand
+  hotspots    HotspotBrand[]       // Brand <-> Hotspot (multi-select relation)
 
   @@index([supplierId])
 }
 
-/// 品类-品牌 多对多关联表
+/// Category-Brand many-to-many join table
 model CategoryBrand {
   categoryBrandId String   @id @default(cuid())
   categoryId      String
@@ -268,10 +268,10 @@ model CategoryBrand {
 }
 
 // =================================================================
-// 3. 品类 (支持多级树形结构)
+// 3. Categories (supports multi-level tree structure)
 // =================================================================
 
-/// 品类 — parentId 实现树形层级
+/// Category — parentId implements tree hierarchy
 model Category {
   categoryId   String          @id @default(cuid())
   categoryName String
@@ -283,89 +283,89 @@ model Category {
   isActive     Boolean         @default(true)
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
-  brands       CategoryBrand[] // 品类 ↔ 品牌 (多对多)
-  products     Product[]       // 兼容旧 Product 关系
-  series       Series[]        // 品类 → 系列 (一对多)
-  modelPrices  ModelPrice[]    // 无系列的型号价格直接归品类
+  brands       CategoryBrand[] // Category <-> Brand (many-to-many)
+  products     Product[]       // legacy Product relation
+  series       Series[]        // Category -> Series (one-to-many)
+  modelPrices  ModelPrice[]    // model prices without a series belong directly to category
 
   @@index([parentId])
   @@index([slug])
 }
 
 // =================================================================
-// 4. 系列与型号价格 (核心商品体系)
+// 4. Series & Model Prices (core product system)
 // =================================================================
 
-/// 系列 — 归属一个 Brand 和一个 Category; 一对多 ModelPrice
+/// Series — belongs to one Brand and one Category; one-to-many ModelPrice
 model Series {
   seriesId    String       @id @default(cuid())
   seriesName  String
   slug        String       @unique
   description String?
   brandId     String
-  categoryId  String       // 系列所属品类（一个系列既属于一个品牌，也属于一个品类）
+  categoryId  String       // category this series belongs to (a series belongs to both a brand and a category)
   sortOrder   Int          @default(0)
   isActive    Boolean      @default(true)
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
   brand       Brand        @relation(fields: [brandId], references: [brandId], onDelete: Cascade)
   category    Category     @relation(fields: [categoryId], references: [categoryId], onDelete: Restrict)
-  modelPrices   ModelPrice[]   // 系列 → 型号价格 (一对多)
-  importBatches ImportBatch[]  // 系列 → 导入批次 (一对多)
+  modelPrices   ModelPrice[]   // Series -> Model Price (one-to-many)
+  importBatches ImportBatch[]  // Series -> Import Batch (one-to-many)
 
   @@index([brandId])
   @@index([categoryId])
 }
 
-/// 型号价格 — 归属一个 Series; 价格 Decimal 禁止 float
-/// 供应商通过 supplierId 直查自有产品; 通过 series.brand.supplierId 级联校验权限
+/// Model Price — belongs to one Series; price is Decimal (no float)
+/// Suppliers query their own products directly via supplierId; permission cascades through series.brand.supplierId
 model ModelPrice {
   modelPriceId String           @id @default(cuid())
   productName  String
   model        String
   slug         String
-  // 报价唯一键：categoryId|model|condition|供应商键；base|categoryId|model 为产品属性行
+  // quote unique key: categoryId|model|condition|supplier key; base|categoryId|model = product attribute row
   quoteKey     String?          @unique
   description  String?
   images       String           @default("[]")
   thumbnail    String?
   unit         String
-  costPrice    Decimal @db.Decimal(18, 4) // 采购价
-  sellPrice    Decimal @db.Decimal(18, 4) // 销售价
-  markup       Decimal? @db.Decimal(18, 4) // 加价百分比（%），null 表示未加价
-  moq          Int              @default(1)    // 最小起订量
-  condition    String?          // Product Condition（CSV 自由文本）
-  origin       String?          // 产地
-  certification String?        // 认证信息
-  length       Decimal? @db.Decimal(18, 4) // 长
-  width        Decimal? @db.Decimal(18, 4) // 宽
-  height       Decimal? @db.Decimal(18, 4) // 高
-  diameter     Decimal? @db.Decimal(18, 4) // 直径
-  dimensionUnit String?        // 尺寸单位
-  weight       Decimal? @db.Decimal(18, 4) // 重量
-  packingWeight Decimal? @db.Decimal(18, 4) // 包装重量
-  weightUnit   String?         // 重量单位
-  batteryAttributes String?    // 电池属性
-  datasheetLink String?        // 数据手册链接
-  popupText    String?         // 弹窗文字（价格表非空时覆盖产品表同型号）
-  popupImage   String?         // 弹窗图片链接
-  popupVideo   String?         // 弹窗视频链接
-  brandName    String?         // 品牌名称（CSV 填写，冗余于 series.brand）
-  leadTime     String?         // Leadtime（统一字段：In Stock / Out of Stock / 交期文本）
-  selfOrder    Boolean         @default(false) // 型号级 Self：true = 客户可自助下单结算
-  validUntil   DateTime?        // 报价有效期（上传日 + 5 个工作日），过期后不参与比价与展示
+  costPrice    Decimal @db.Decimal(18, 4) // cost price
+  sellPrice    Decimal @db.Decimal(18, 4) // sell price
+  markup       Decimal? @db.Decimal(18, 4) // markup percentage (%), null = no markup
+  moq          Int              @default(1)    // minimum order quantity
+  condition    String?          // Product Condition (CSV free text)
+  origin       String?          // country of origin
+  certification String?        // certification info
+  length       Decimal? @db.Decimal(18, 4) // length
+  width        Decimal? @db.Decimal(18, 4) // width
+  height       Decimal? @db.Decimal(18, 4) // height
+  diameter     Decimal? @db.Decimal(18, 4) // diameter
+  dimensionUnit String?        // dimension unit
+  weight       Decimal? @db.Decimal(18, 4) // weight
+  packingWeight Decimal? @db.Decimal(18, 4) // packing weight
+  weightUnit   String?         // weight unit
+  batteryAttributes String?    // battery attributes
+  datasheetLink String?        // datasheet link
+  popupText    String?         // popup text (price file non-empty overrides product file for same model)
+  popupImage   String?         // popup image link
+  popupVideo   String?         // popup video link
+  brandName    String?         // brand name (filled in CSV, redundant with series.brand)
+  leadTime     String?         // Leadtime (unified field: In Stock / Out of Stock / leadtime text)
+  selfOrder    Boolean         @default(false) // model-level Self: true = customer can self-order and checkout
+  validUntil   DateTime?        // quote validity (upload date + 5 business days); excluded from comparison and display after expiry
   status       ProductStatus    @default(off_sale)
-  stockQuantity    Int              @default(999999) // 可供分配的库存数量
-  reservedQuantity Int              @default(0)      // 已预留（未支付订单占用，软预留）
-  isWinnerPrice    Boolean          @default(false)  // 比价优胜：最低价（线上展示）
-  isWinnerLeadTime Boolean          @default(false)  // 比价优胜：最快交期（线上展示）
-  seriesId     String?          // 可空: 特殊类目（<Discontinued> 等）不建系列，直接按品牌展示
-  brandId      String?          // 冗余: 归属品牌（无系列时用于分组/比价）
-  categoryId   String           // 必填: 所有型号必须归属一个类目（规则：无类目不得上线）
-  supplierId   String?          // 冗余: 供应商直达自有产品查询；无供应商的品牌可为空
+  stockQuantity    Int              @default(999999) // available stock quantity for allocation
+  reservedQuantity Int              @default(0)      // reserved (soft-reserved by unpaid orders)
+  isWinnerPrice    Boolean          @default(false)  // comparison winner: lowest price (displayed online)
+  isWinnerLeadTime Boolean          @default(false)  // comparison winner: fastest leadtime (displayed online)
+  seriesId     String?          // nullable: special categories (<Discontinued> etc.) don't create a series, display directly by brand
+  brandId      String?          // redundant: owning brand (used for grouping/comparison when no series)
+  categoryId   String           // required: all models must belong to a category (rule: no category = not allowed live)
+  supplierId   String?          // redundant: direct query for supplier's own products; nullable for brands without a supplier
   sortOrder    Int              @default(0)
   isActive     Boolean          @default(true)
-  importBatchId String?         // 归属的导入批次（文件）
+  importBatchId String?         // owning import batch (file)
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
   series       Series?          @relation(fields: [seriesId], references: [seriesId], onDelete: SetNull)
@@ -388,10 +388,10 @@ model ModelPrice {
 }
 
 // =================================================================
-// 5. 兼容旧 Product + SupplierQuote (保持现有代码不破坏)
+// 5. Legacy Product + SupplierQuote (keep existing code working)
 // =================================================================
 
-/// 产品 (兼容旧代码; 新业务请用 ModelPrice)
+/// Product (legacy code; new business should use ModelPrice)
 model Product {
   productId      String           @id @default(cuid())
   categoryId     String
@@ -403,10 +403,10 @@ model Product {
   images         String           @default("[]")
   thumbnail      String?
   unit           String
-  listPrice      Decimal?         @db.Decimal(18, 4) // ListPrice：比价任务写入的产品标准售价（Approved 价格文件同 Model&Condition&Leadtime 组内最低）
+  listPrice      Decimal?         @db.Decimal(18, 4) // ListPrice: standard sell price written by comparison task (lowest within same Model&Condition&Leadtime group across Approved price files)
   status         ProductStatus    @default(off_sale)
   sortOrder      Int              @default(0)
-  importBatchId  String?          // 归属的导入批次（文件）
+  importBatchId  String?          // owning import batch (file)
   createdAt      DateTime         @default(now())
   updatedAt      DateTime         @updatedAt
   cartItems      CartItem[]
@@ -417,7 +417,7 @@ model Product {
   supplierQuotes SupplierQuote[]
 }
 
-/// 供应商报价 (兼容旧代码; 新业务请用 ModelPrice.costPrice / sellPrice)
+/// Supplier Quote (legacy code; new business should use ModelPrice.costPrice / sellPrice)
 model SupplierQuote {
   quoteId         String           @id @default(cuid())
   supplierId      String
@@ -425,9 +425,9 @@ model SupplierQuote {
   costPrice       Decimal @db.Decimal(18, 4)
   sellPrice       Decimal @db.Decimal(18, 4)
   moq             Int
-  stockQuantity   Int              @default(999999)  // 可供分配的库存数量
-  reservedQuantity Int             @default(0)       // 已预留（未支付订单占用，软预留）
-  leadTime        String?          // Leadtime（统一字段：In Stock / Out of Stock / 交期文本）
+  stockQuantity   Int              @default(999999)  // available stock quantity for allocation
+  reservedQuantity Int             @default(0)       // reserved (soft-reserved by unpaid orders)
+  leadTime        String?          // Leadtime (unified field: In Stock / Out of Stock / leadtime text)
   validUntil      DateTime?
   isDefault       Boolean          @default(false)
   isValid         Boolean          @default(true)
@@ -442,7 +442,7 @@ model SupplierQuote {
 }
 
 // =================================================================
-// 6. 购物车与订单
+// 6. Cart & Orders
 // =================================================================
 
 model Cart {
@@ -456,13 +456,13 @@ model Cart {
   @@index([customerId])
 }
 
-/// 购车条目 — 兼容旧 (quoteId+productId) 和新 (modelPriceId) 两套引用
+/// Cart Item — supports both legacy (quoteId+productId) and new (modelPriceId) references
 model CartItem {
   itemId       String         @id @default(cuid())
   cartId       String
-  quoteId      String?        // 兼容旧 SupplierQuote
-  productId    String?        // 兼容旧 Product
-  modelPriceId String?        // 新 ModelPrice 引用
+  quoteId      String?        // legacy SupplierQuote
+  productId    String?        // legacy Product
+  modelPriceId String?        // new ModelPrice reference
   quantity     Int
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
@@ -471,8 +471,8 @@ model CartItem {
   product      Product?       @relation(fields: [productId], references: [productId])
   modelPrice   ModelPrice?    @relation(fields: [modelPriceId], references: [modelPriceId])
 
-  @@unique([cartId, quoteId])       // 旧: 同一报价不重复
-  @@unique([cartId, modelPriceId])  // 新: 同一型号不重复
+  @@unique([cartId, quoteId])       // legacy: same quote not duplicated
+  @@unique([cartId, modelPriceId])  // new: same model not duplicated
 }
 
 model SalesOrder {
@@ -495,7 +495,7 @@ model SalesOrder {
   paymentMethod   String?
   paymentTerms    String?
   deliveryTerms   String?
-  /** 订单级 HS Code：管理员设定后对本订单全部型号生效 */
+  /** Order-level HS Code: applies to all models in this order once set by admin */
   hsCode          String?
   paymentTermsSetByAdmin    Boolean @default(false)
   paymentMethodSetByAdmin   Boolean @default(false)
@@ -513,42 +513,42 @@ model SalesOrder {
   customer        Customer         @relation(fields: [customerId], references: [customerId])
   items           SalesOrderItem[]
   soStatus       String?          @default("ordered")  // ordered | paid | shipped | received
-  hiddenFromCart Boolean          @default(false)      // true: 用户从 Cart 手动移除，Orders 页仍可见可支付
-  auditStatus    String           @default("approved")  // approved | rejected | pending（提交后需人工确认时为 pending）
-  submittedAt    DateTime?                              // 客户在 Order Summary 点击 Submit 的时间；null=未提交（My Orders 不显示）
-  lockExpiresAt  DateTime?                             // 锁价/锁库存到期时间（下单 +48 小时）
-  stockLocked    Boolean          @default(false)      // 是否已预留库存（软预留）
-  requiresManualConfirm Boolean    @default(false)      // 订单含不可自助下单型号，需人工确认
-  subtotalPaid          Boolean    @default(false)      // 部分支付：商品小计已付
-  shippingPaid          Boolean    @default(false)      // 部分支付：运费已付
-  taxPaid               Boolean    @default(false)      // 部分支付：税费已付
-  cancelRequestedAt     DateTime?                      // 客户在 Approved 状态提交取消申请的时间；管理员 Cancel 后订单转 cancelled
+  hiddenFromCart Boolean          @default(false)      // true: customer manually removed from Cart; still visible and payable on Orders page
+  auditStatus    String           @default("approved")  // approved | rejected | pending (pending when manual confirmation needed after submission)
+  submittedAt    DateTime?                              // time customer clicked Submit on Order Summary; null = not submitted (not shown in My Orders)
+  lockExpiresAt  DateTime?                             // price/stock lock expiry time (order time + 48 hours)
+  stockLocked    Boolean          @default(false)      // whether stock has been reserved (soft reservation)
+  requiresManualConfirm Boolean    @default(false)      // order contains non-self-orderable models, needs manual confirmation
+  subtotalPaid          Boolean    @default(false)      // partial payment: goods subtotal paid
+  shippingPaid          Boolean    @default(false)      // partial payment: shipping fee paid
+  taxPaid               Boolean    @default(false)      // partial payment: tax paid
+  cancelRequestedAt     DateTime?                      // time customer submitted cancellation request while Approved; order moves to cancelled after admin Cancel
   purchaseOrders PurchaseOrder[]
 
   @@index([customerId])
   @@index([orderNumber])
 }
 
-/// 订单项 — 记录型号、数量、金额; 兼容旧 (quoteId+productId) 和新 (modelPriceId)
+/// Sales Order Item — records model, quantity, amount; supports both legacy (quoteId+productId) and new (modelPriceId)
 model SalesOrderItem {
   itemId         String         @id @default(cuid())
   orderId        String
-  quoteId        String?        // 兼容旧 SupplierQuote
-  productId      String?        // 兼容旧 Product
-  modelPriceId   String?        // 新 ModelPrice 引用
-  productName    String         // 冗余快照: 下单时产品名
-  model          String?        // 冗余快照: 下单时型号
-  /** 行级 HS Code：管理员单行修改后保存 */
+  quoteId        String?        // legacy SupplierQuote
+  productId      String?        // legacy Product
+  modelPriceId   String?        // new ModelPrice reference
+  productName    String         // redundant snapshot: product name at order time
+  model          String?        // redundant snapshot: model at order time
+  /** Row-level HS Code: saved after admin edits a single row */
   hsCode         String?
-  unitPrice      Decimal @db.Decimal(18, 4) // 下单时单价
-  finalSellPrice Decimal @db.Decimal(18, 4) // 最终成交价
+  unitPrice      Decimal @db.Decimal(18, 4) // unit price at order time
+  finalSellPrice Decimal @db.Decimal(18, 4) // final transaction price
   quantity       Int
-  subtotal       Decimal @db.Decimal(18, 4) // 小计 = finalSellPrice × quantity
+  subtotal       Decimal @db.Decimal(18, 4) // subtotal = finalSellPrice x quantity
   weight         Decimal? @db.Decimal(18, 4)
   weightUnit     String?        @default("kg")
-  leadTime      String?           // snapshot: Leadtime 统一文本
-  condition      String?           // 行级 Condition 快照（手动添加的销售行填写，旧数据回退 ModelPrice）
-  requiresManualConfirm Boolean  @default(false) // 下单时该型号不可自助下单，需人工确认
+  leadTime      String?           // snapshot: unified Leadtime text
+  condition      String?           // row-level Condition snapshot (filled for manually added sales rows; legacy data falls back to ModelPrice)
+  requiresManualConfirm Boolean  @default(false) // this model was not self-orderable at order time, needs manual confirmation
   itemStatus    String?           @default("ordered")  // ordered | paid | shipped | received
   createdAt      DateTime       @default(now())
   salesOrder     SalesOrder     @relation(fields: [orderId], references: [orderId], onDelete: Cascade)
@@ -560,16 +560,16 @@ model SalesOrderItem {
 }
 
 // =================================================================
-// 采购订单 — 管理员向供应商下的采购单
+// Purchase Order — purchase order placed by admin to supplier
 // =================================================================
 model PurchaseOrder {
   poId          String           @id @default(cuid())
   poNumber      String           @unique
   supplierId    String?
-  salesOrderId   String?          // 关联的销售订单（可选）
+  salesOrderId   String?          // linked sales order (optional)
   totalAmount   Decimal @db.Decimal(18, 4) @default(0)
   poStatus      String           @default("ordered")  // ordered | paid | shipped | received
-  auditStatus   String           @default("pending")   // pending | approved；approved=已发给供应商，撤回回 pending
+  auditStatus   String           @default("pending")   // pending | approved; approved = sent to supplier, withdraw reverts to pending
   orderTime     DateTime         @default(now())
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
@@ -581,19 +581,19 @@ model PurchaseOrder {
   @@index([poNumber])
 }
 
-/// 采购订单明细行
+/// Purchase Order detail line
 model PurchaseOrderItem {
   itemId        String           @id @default(cuid())
   poId          String
   productName   String
   model         String?
   unitPrice     Decimal @db.Decimal(18, 4)
-  purPrice      Decimal? @db.Decimal(18, 4) // 实际采购价（初始=unitPrice，管理者可改；null 回退 unitPrice）
+  purPrice      Decimal? @db.Decimal(18, 4) // actual purchase price (initially = unitPrice, editable by admin; null falls back to unitPrice)
   quantity      Int
-  condition     String?           // Product Condition（增购行手动填写，可空）
-  leadTime      String?           // Leadtime（统一字段：In Stock / Out of Stock / 交期文本）
+  condition     String?           // Product Condition (manually filled for add-on rows, nullable)
+  leadTime      String?           // Leadtime (unified field: In Stock / Out of Stock / leadtime text)
   itemStatus    String           @default("ordered")  // ordered | paid | shipped | received
-  accept        Boolean          @default(false)       // 供应商接受该明细行：false=待确认，true=已接受
+  accept        Boolean          @default(false)       // supplier accepts this detail line: false = pending, true = accepted
   createdAt     DateTime         @default(now())
   purchaseOrder PurchaseOrder    @relation(fields: [poId], references: [poId], onDelete: Cascade)
 
@@ -601,17 +601,17 @@ model PurchaseOrderItem {
 }
 
 // =================================================================
-// API 账户 — 对外接口授权管理
+// API Account — external interface authorization management
 // =================================================================
 model ApiAccount {
   apiAccountId   String           @id @default(cuid())
-  customerId     String?          @unique // 强关联客户；null 为历史遗留无主数据；unique 保证一客户一密钥
+  customerId     String?          @unique // strongly linked customer; null = legacy orphan data; unique guarantees one key per customer
   customerName   String
   email          String
   apiKey         String           @unique @default(cuid())
-  brandSeriesFilter String        @default("")   // 授权可见的 Series.seriesId 白名单，逗号分隔；空=全部品牌系列
-  markupRate     Decimal @db.Decimal(18, 4) @default(0) // 加价率 %，对最优成本价加价后返回 API 价
-  quotaPerMinute Int              @default(60)   // 每分钟请求配额
+  brandSeriesFilter String        @default("")   // whitelist of visible Series.seriesId, comma-separated; empty = all brands and series
+  markupRate     Decimal @db.Decimal(18, 4) @default(0) // markup rate %, applied to optimal cost price before returning API price
+  quotaPerMinute Int              @default(60)   // request quota per minute
   isActive       Boolean          @default(true)
   lastUsedAt     DateTime?
   createdAt      DateTime         @default(now())
@@ -624,7 +624,7 @@ model ApiAccount {
 }
 
 // =================================================================
-// 站点内容 — 后台 Content 页编辑 About / Terms 文案
+// Site Content — edited via backend Content page for About / Terms copy
 // =================================================================
 model SiteContent {
   id        Int      @id @default(autoincrement())
@@ -634,41 +634,41 @@ model SiteContent {
 }
 
 // =================================================================
-// 热点图管理 — 前台图片上的隐形热区配置（Admin Panel → Hotspot）
+// Hotspot Image Management — invisible hotspot area config on frontend images (Admin Panel -> Hotspot)
 // =================================================================
 
-/// 热点菜单优先级：品牌在前 / 产品在前
+/// Hotspot menu priority: brand first / product first
 enum HotspotPriority {
   BRAND_FIRST
   PRODUCT_FIRST
 }
 
-/// 热点图片 — 一张底图可挂多条热点（按 imageId 组织）
+/// Hotspot Image — one base image can have multiple hotspots (organized by imageId)
 model HotspotImage {
   imageId   String   @id @default(cuid())
   name      String
-  imagePath String           // public 下的相对路径，如 /images/line/hero-line-v24.webp
-  width     Int              // 原始像素
-  height    Int              // 原始像素
-  sortOrder Int      @default(0) // 首页板块顺序（两位数字，从小到大）
+  imagePath String           // relative path under public, e.g. /images/line/hero-line-v24.webp
+  width     Int              // original pixels
+  height    Int              // original pixels
+  sortOrder Int      @default(0) // homepage section order (two digits, ascending)
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   hotspots  Hotspot[]
 }
 
-/// 热点 — 图片上一个矩形热区（百分比坐标），hid 为图内编号
-/// 多选关联：Product（productName）/ Brand / Series，前台菜单按 priority 决定层级顺序
+/// Hotspot — a rectangular hotspot area on an image (percentage coordinates), hid is the in-image number
+/// Multi-select relations: Product (productName) / Brand / Series; frontend menu hierarchy order determined by priority
 model Hotspot {
   hotspotId String          @id @default(cuid())
   imageId   String
-  hid       Int             // 图内编号（Hid）
-  x         Float           // 左上角 x（百分比，0-100）
-  y         Float           // 左上角 y（百分比）
-  w         Float           // 宽度（百分比）
-  h         Float           // 高度（百分比）
+  hid       Int             // in-image number (Hid)
+  x         Float           // top-left x (percentage, 0-100)
+  y         Float           // top-left y (percentage)
+  w         Float           // width (percentage)
+  h         Float           // height (percentage)
   priority  HotspotPriority @default(BRAND_FIRST)
-  isActive  Boolean         @default(true) // 软删除：false 前台隐藏
+  isActive  Boolean         @default(true) // soft delete: false = hidden on frontend
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
   image     HotspotImage    @relation(fields: [imageId], references: [imageId], onDelete: Cascade)
@@ -679,7 +679,7 @@ model Hotspot {
   @@index([imageId])
 }
 
-/// 热点 ↔ 产品（多选）：Product 在数据层对应 ModelPrice.productName
+/// Hotspot <-> Product (multi-select): Product maps to ModelPrice.productName at data layer
 model HotspotProduct {
   id          String  @id @default(cuid())
   hotspotId   String
@@ -691,7 +691,7 @@ model HotspotProduct {
   @@index([productName])
 }
 
-/// 热点 ↔ 品牌（多选）
+/// Hotspot <-> Brand (multi-select)
 model HotspotBrand {
   id        String   @id @default(cuid())
   hotspotId String
@@ -705,10 +705,10 @@ model HotspotBrand {
   @@index([brandId])
 }
 
-/// 热点分支绑定 — 主维度项 → 次维度项（按分支独立保存）
-///   primaryKind = "BRAND"  : primaryId = brandId,     secondaryId = productName（品牌分支下绑定的产品）
-///   primaryKind = "PRODUCT": primaryId = productName, secondaryId = brandId   （产品分支下绑定的品牌）
-/// 未绑定分支（主维度已选但无绑定行）前台展示该主维度项下全部次维度内容。
+/// Hotspot branch binding — primary dimension item -> secondary dimension item (saved independently per branch)
+///   primaryKind = "BRAND"  : primaryId = brandId,     secondaryId = productName (products bound under a brand branch)
+///   primaryKind = "PRODUCT": primaryId = productName, secondaryId = brandId   (brands bound under a product branch)
+/// Unbound branch (primary dimension selected but no binding rows) displays all secondary dimension content under that primary item on the frontend.
 model HotspotBinding {
   id          String   @id @default(cuid())
   hotspotId   String
