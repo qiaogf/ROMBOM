@@ -28,13 +28,12 @@ interface BatchItemsTableProps {
   itemSeriesMap: Map<string, ItemSeriesInfo>;
 }
 
-// 列宽紧凑自适应：table 不按容器拉伸、不截断内容，各列随内容定宽；
-// 总宽超出容器时由外层 overflow-x-auto 提供左右滑动条。
+// 列宽自适应并铺满整行：表格 w-full 由浏览器按内容分配列宽，撑满容器宽度。
 export function BatchItemsTable({ stagedItems, itemSeriesMap }: BatchItemsTableProps) {
   return (
     <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-auto text-xs whitespace-nowrap">
+        <table className="w-full text-xs whitespace-nowrap">
           <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
             <tr>
               <th className="px-1.5 py-1 text-left">Brand</th>

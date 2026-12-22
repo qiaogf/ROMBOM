@@ -59,7 +59,7 @@ export default async function ModelPriceListPage({
                   <a
                     href={TEMPLATE_XLSX}
                     download="price-import-template.xlsx"
-                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-green-700 border border-green-300 rounded-md hover:bg-green-50"
+                    className="inline-flex flex-1 min-w-0 items-center justify-center gap-1 px-2 py-1 text-[11px] font-medium text-green-700 border border-green-300 rounded-md hover:bg-green-50"
                   >
                     <Download className="w-3 h-3" />
                     Template

@@ -33,18 +33,7 @@ export function PurchaseItemsTable({
   return (
     <div className="bg-white border border-slate-200 rounded-lg overflow-hidden mb-3">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[620px] table-fixed text-[11px]">
-          <colgroup>
-            <col style={{ width: "16%" }} />
-            <col style={{ width: "20ch" }} />
-            <col style={{ width: "12%" }} />
-            <col style={{ width: "9%" }} />
-            <col style={{ width: "15%" }} />
-            <col style={{ width: "13%" }} />
-            <col style={{ width: "11%" }} />
-            <col style={{ width: "8%" }} />
-            <col style={{ width: "24px" }} />
-          </colgroup>
+        <table className="w-full text-[11px]">
           <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
             <tr>
               <th className="px-1 py-0.5 text-left">PurOrder</th>

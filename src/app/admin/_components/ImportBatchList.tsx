@@ -31,11 +31,12 @@ function formatDate(d: Date): string {
   return formatDateYYMMDD(d);
 }
 
-// 2026-11-01 起 Product 导航按需求独立调整：Series 单行不换行、Imported→Import 去图标、Act 紧凑、table-fixed 消除横向滑条；
+// 2026-11-01 起 Product 导航按需求独立调整：Imported→Import 去图标、Act 紧凑；
 // 2026-11-18 移除 Status 列，Act 仅保留 Delete 按钮，并重排列宽
 // 与 Price 导航 PriceBatchList 不再保持完全一致
 // 2026-12-18 去掉内层 overflow 容器：横向滚动交给外层可视高度固定的容器，
 // 这样横向滚动条始终固定在面板底部，不必先滚到列表最底部才出现
+// 2026-12-22 移除 Series 列，表宽改为 w-full 自动布局，各列按内容自适应并铺满整行
 export function ImportBatchList({ batches, detailHref, emptyHint }: ImportBatchListProps) {
   if (batches.length === 0) {
     return (
@@ -47,20 +48,11 @@ export function ImportBatchList({ batches, detailHref, emptyHint }: ImportBatchL
 
   return (
     <div className="bg-white border border-slate-200 rounded-lg">
-      <table className="w-full min-w-[640px] table-fixed text-xs">
-        <colgroup>
-          <col className="w-[24%]" />
-          <col className="w-[20%]" />
-          <col className="w-[26%]" />
-          <col className="w-[11%]" />
-          <col className="w-[8%]" />
-          <col className="w-[11%]" />
-        </colgroup>
+      <table className="w-full whitespace-nowrap text-xs">
         <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
           <tr>
             <th className="px-1.5 py-1 text-left">File</th>
             <th className="px-1.5 py-1 text-left">By</th>
-            <th className="px-1.5 py-1 text-left">Series</th>
             <th className="px-1.5 py-1 text-left">Import</th>
             <th className="px-1.5 py-1 text-right">Rec</th>
             <th className="px-1.5 py-1 text-left">Act</th>
@@ -94,31 +86,6 @@ export function ImportBatchList({ batches, detailHref, emptyHint }: ImportBatchL
                         {b.sourceType}
                       </span>
                     </div>
-                  </td>
-                  <td className="px-1.5 py-1 text-slate-600">
-                    {b.seriesRows.length === 0 ? (
-                      <span className="text-slate-400 italic">—</span>
-                    ) : (
-                      <div className="flex flex-col gap-0.5">
-                        {b.seriesRows.slice(0, 1).map((s) => {
-                          const full = s.brand?.brandName
-                            ? `${s.brand.brandName} / ${s.seriesName}`
-                            : s.seriesName;
-                          return (
-                            <span
-                              key={s.seriesName}
-                              className="block truncate whitespace-nowrap text-[11px]"
-                              title={full}
-                            >
-                              {s.brand?.brandName ? (
-                                <span className="text-slate-400">{s.brand.brandName} / </span>
-                              ) : null}
-                              <span className="font-medium text-slate-700">{s.seriesName}</span>
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
                   </td>
                   <td className="px-1.5 py-1 text-slate-600 whitespace-nowrap text-[11px]">
                     {formatDate(b.importedAt)}

@@ -46,15 +46,7 @@ export default async function PurchaseOrderListPage({
         <div className="min-h-0 flex-1 overflow-auto">
           <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full table-fixed text-xs min-w-[660px]">
-                <colgroup>
-                  <col style={{ width: "130px" }} />
-                  <col style={{ width: "95px" }} />
-                  <col style={{ width: "102px" }} />
-                  <col style={{ width: "80px" }} />
-                  <col style={{ width: "78px" }} />
-                  <col style={{ width: "175px" }} />
-                </colgroup>
+              <table className="w-full text-xs">
                 <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
                   <tr>
                     <th className="px-1.5 py-0.5 text-left">Supplier</th>

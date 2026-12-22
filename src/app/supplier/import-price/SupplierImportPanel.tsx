@@ -22,10 +22,10 @@ import { deleteSupplierImportBatch } from "@/app/actions/supplierActions";
 // Stock Status 由 Leadtime 文本推导，MOQ 默认 1，类目由 Series 归属推导
 const TEMPLATE_XLSX = "/templates/supplier-price-template.xlsx";
 
-// 文件上传时间显示为 YY-MM-DD HH:mm（如 26-08-24 15:30）
-function formatUploadedAt(d: Date): string {
+// 时间统一显示为 YYMMDD HH:mm（如 261222 20:57）
+function formatStamp(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${String(d.getFullYear()).slice(2)}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${String(d.getFullYear()).slice(2)}${pad(d.getMonth() + 1)}${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 interface SupplierBatchItem {
@@ -80,7 +80,7 @@ export function SupplierImportPanel({ batches, emptyHint }: SupplierImportPanelP
               <a
                 href={TEMPLATE_XLSX}
                 download="supplier-price-template.xlsx"
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium text-green-700 border border-green-300 rounded hover:bg-green-50"
+                className="inline-flex flex-1 min-w-0 items-center justify-center gap-1 px-1.5 py-0.5 text-[10px] font-medium text-green-700 border border-green-300 rounded hover:bg-green-50"
               >
                 <Download className="w-3 h-3" /> Template
               </a>
@@ -94,18 +94,17 @@ export function SupplierImportPanel({ batches, emptyHint }: SupplierImportPanelP
         {batches.length === 0 ? (
           <div className="py-8 text-center text-[11px] text-slate-400">{emptyHint ?? "No files yet."}</div>
         ) : (
-          // 列宽紧凑自适应：表格不按容器拉伸、不截断内容，各列随内容定宽；
-          // 总宽超出容器时由外层 overflow-auto 提供左右滑动条（纵向滚动不变）。
-          <table className="w-auto text-xs whitespace-nowrap">
+          // 列宽自适应并铺满整行：Live / Time 为统一时间格式（YYMMDD HH:mm）
+          <table className="w-full text-xs whitespace-nowrap">
             <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide sticky top-0 z-10">
               <tr>
                 <th className="px-1.5 py-1 text-left">File</th>
                 <th className="px-1.5 py-1 text-left">Live</th>
+                <th className="px-1.5 py-1 text-left">Time</th>
                 <th className="px-1.5 py-1 text-left">Status</th>
                 <th className="px-1.5 py-1 text-right">Rec</th>
                 <th className="px-1.5 py-1 text-right">Err</th>
                 <th className="px-1.5 py-1 text-left">Action</th>
-                <th className="px-1.5 py-1 text-left">Time</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -126,9 +125,10 @@ export function SupplierImportPanel({ batches, emptyHint }: SupplierImportPanelP
                       </Link>
                     </td>
                     <td className="px-1.5 py-1 text-slate-600 whitespace-nowrap tabular-nums">
-                      {b.approvedAt
-                        ? `${String(b.approvedAt.getFullYear()).slice(2)}${String(b.approvedAt.getMonth() + 1).padStart(2, "0")}${String(b.approvedAt.getDate()).padStart(2, "0")}/${String(b.approvedAt.getHours()).padStart(2, "0")}:${String(b.approvedAt.getMinutes()).padStart(2, "0")}`
-                        : <span className="text-slate-400 italic">—</span>}
+                      {b.approvedAt ? formatStamp(b.approvedAt) : <span className="text-slate-400 italic">—</span>}
+                    </td>
+                    <td className="px-1.5 py-1 text-slate-600 whitespace-nowrap tabular-nums">
+                      {formatStamp(b.importedAt)}
                     </td>
                     <td className="px-1.5 py-1">
                       <span
@@ -186,9 +186,6 @@ export function SupplierImportPanel({ batches, emptyHint }: SupplierImportPanelP
                           <Trash2 className="w-2.5 h-2.5" /> Delete
                         </button>
                       )}
-                    </td>
-                    <td className="px-1.5 py-1 text-slate-600 whitespace-nowrap tabular-nums">
-                      {formatUploadedAt(b.importedAt)}
                     </td>
                   </tr>
                 );

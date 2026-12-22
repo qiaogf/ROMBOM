@@ -41,21 +41,11 @@ export function PriceBatchList({ batches, detailPathPrefix, emptyHint }: PriceBa
   return (
     <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[620px] table-fixed text-xs">
-          <colgroup>
-            <col className="w-[23%]" />
-            <col className="w-[15%]" />
-            <col className="w-[21%]" />
-            <col className="w-[10.2%]" />
-            <col className="w-[9.2%]" />
-            <col className="w-[7.2%]" />
-            <col className="w-[14.4%]" />
-          </colgroup>
+        <table className="w-full whitespace-nowrap text-xs">
           <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
             <tr>
               <th className="px-1.5 py-1 text-left">File</th>
               <th className="px-1.5 py-1 text-left">By</th>
-              <th className="px-1.5 py-1 text-left">Series</th>
               <th className="px-1.5 py-1 text-left">Status</th>
               <th className="px-1.5 py-1 text-left">Import</th>
               <th className="px-1.5 py-1 text-right">Rec</th>
@@ -90,31 +80,6 @@ export function PriceBatchList({ batches, detailPathPrefix, emptyHint }: PriceBa
                         {b.sourceType}
                       </span>
                     </div>
-                  </td>
-                  <td className="px-1.5 py-1 text-slate-600">
-                    {b.seriesRows.length === 0 ? (
-                      <span className="text-slate-400 italic">—</span>
-                    ) : (
-                      <div className="flex flex-col gap-0.5">
-                        {b.seriesRows.map((s) => {
-                          const full = s.brand?.brandName
-                            ? `${s.brand.brandName} / ${s.seriesName}`
-                            : s.seriesName;
-                          return (
-                            <span
-                              key={s.seriesName}
-                              className="block truncate whitespace-nowrap text-[11px]"
-                              title={full}
-                            >
-                              {s.brand?.brandName ? (
-                                <span className="text-slate-400">{s.brand.brandName} / </span>
-                              ) : null}
-                              <span className="font-medium text-slate-700">{s.seriesName}</span>
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
                   </td>
                   <td className="px-1.5 py-1">
                     <span

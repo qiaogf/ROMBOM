@@ -9,7 +9,6 @@ import { togglePriceCompareAction } from "@/app/actions/adminActions";
 
 export function PriceCompareButton({ initialEnabled }: { initialEnabled: boolean }) {
   const [enabled, setEnabled] = useState(initialEnabled);
-  const [msg, setMsg] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
 
@@ -17,36 +16,28 @@ export function PriceCompareButton({ initialEnabled }: { initialEnabled: boolean
     startTransition(async () => {
       const res = await togglePriceCompareAction();
       if (res.success) setEnabled(res.enabled);
-      // 仅在真正完成比价（有可比分组）时展示摘要；停止/无价格表时不显示提示
-      setMsg(res.enabled && res.comparedGroups > 0 ? res.message : null);
+      // 不展示任何结果注释，避免按钮行宽度变化导致按钮跳动
       router.refresh();
     });
   };
 
   return (
-    <div className="flex items-center gap-2">
-      <button
-        type="button"
-        disabled={pending}
-        title={
-          enabled
-            ? "Comparing is ON — click to stop; storefront will show product sheet price only."
-            : "Comparing is OFF — click to run; price sheet comparison prices will go live."
-        }
-        onClick={run}
-        className={
-          enabled
-            ? "inline-flex w-[80px] items-center justify-center whitespace-nowrap px-2 py-1 text-[11px] font-medium text-green-700 bg-green-50 border border-orange-400 rounded-md hover:bg-green-100 disabled:opacity-50"
-            : "inline-flex w-[80px] items-center justify-center whitespace-nowrap px-2 py-1 text-[11px] font-medium text-slate-500 border border-orange-400 rounded-md hover:bg-orange-50 disabled:opacity-50"
-        }
-      >
-        Compare
-      </button>
-      {msg && (
-        <span className="text-[10px] text-slate-500 max-w-[320px] truncate" title={msg}>
-          {msg}
-        </span>
-      )}
-    </div>
+    <button
+      type="button"
+      disabled={pending}
+      title={
+        enabled
+          ? "Comparing is ON — click to stop; storefront will show product sheet price only."
+          : "Comparing is OFF — click to run; price sheet comparison prices will go live."
+      }
+      onClick={run}
+      className={
+        enabled
+          ? "inline-flex flex-1 min-w-0 items-center justify-center whitespace-nowrap px-2 py-1 text-[11px] font-medium text-green-700 bg-green-50 border border-orange-400 rounded-md hover:bg-green-100 disabled:opacity-50"
+          : "inline-flex flex-1 min-w-0 items-center justify-center whitespace-nowrap px-2 py-1 text-[11px] font-medium text-slate-500 border border-orange-400 rounded-md hover:bg-orange-50 disabled:opacity-50"
+      }
+    >
+      Compare
+    </button>
   );
 }

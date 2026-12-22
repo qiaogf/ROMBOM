@@ -61,25 +61,24 @@ export function ImportFormBase({
         className="sr-only"
       />
 
-      {/* 标题行：左侧标题 / 中间 Import 按钮 / 右侧操作区（三段网格，按钮始终居中） */}
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 mb-2">
-        <h2 className="text-xs font-semibold text-slate-800">{title}</h2>
-        <div className="justify-self-center">
-          <button
-            type="button"
-            onClick={onPickFile}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-white bg-green-700 rounded-md hover:bg-green-800 disabled:opacity-60 shrink-0"
-          >
-            {loading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Upload className="w-3.5 h-3.5" />
-            )}
-            {loading ? "Importing..." : "Import"}
-          </button>
-        </div>
-        <div className="justify-self-end flex items-center gap-2">
+      {/* 标题行：标题 / Import / 操作区 平分整行宽度（每项等宽自适应），按钮位置固定不跳动 */}
+      <div className="flex items-center gap-2 mb-2">
+        <h2 className="flex-1 min-w-0 text-xs font-semibold text-slate-800">{title}</h2>
+        <button
+          type="button"
+          onClick={onPickFile}
+          disabled={loading}
+          className="inline-flex flex-1 min-w-0 items-center justify-center gap-1.5 px-3 py-1 text-xs font-medium text-white bg-green-700 rounded-md hover:bg-green-800 disabled:opacity-60"
+        >
+          {loading ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : (
+            <Upload className="w-3.5 h-3.5" />
+          )}
+          Import
+        </button>
+        {/* contents：让 headerActions 里的每个按钮直接参与本行均分，而不是被包裹成一个整体 */}
+        <div className="contents">
           {headerActions}
         </div>
       </div>

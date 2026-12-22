@@ -7,7 +7,7 @@
  *           draft 采购单额外显示 Submit（提交审批 draft → ordered）
  */
 import { useTransition } from "react";
-import { Check, X, Trash2, Loader2, Send, Undo2 } from "lucide-react";
+import { Check, Trash2, Loader2, Send, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { canAdminApproveOrReject, canAdminCancel } from "@/app/actions/order/status-machine";
 import {
@@ -85,7 +85,7 @@ export function AuditActionButtons({
   };
 
   const base =
-    "inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] font-medium rounded transition-colors disabled:opacity-50";
+    "inline-flex items-center gap-0.5 px-1 py-px text-[10px] leading-4 font-medium rounded transition-colors disabled:opacity-50";
 
   const deleteButton = (
     <button
@@ -93,9 +93,9 @@ export function AuditActionButtons({
       onClick={handleDelete}
       disabled={pending}
       title={`Delete ${label}`}
-      className="inline-flex items-center justify-center w-6 h-[22px] text-slate-400 border border-slate-200 rounded hover:text-rose-600 hover:border-rose-300 hover:bg-rose-50 disabled:opacity-50"
+      className="inline-flex items-center justify-center w-5 h-[18px] text-slate-400 border border-slate-200 rounded hover:text-rose-600 hover:border-rose-300 hover:bg-rose-50 disabled:opacity-50"
     >
-      <Trash2 className="w-3 h-3" />
+      <Trash2 className="w-2.5 h-2.5" />
     </button>
   );
 
@@ -103,7 +103,7 @@ export function AuditActionButtons({
   if (kind === "purchase") {
     const isApproved = auditStatus === "approved";
     return (
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-0.5">
         {/* 草稿采购单：Submit（提交审批）draft → ordered */}
         {poStatus === "draft" && (
           <button
@@ -171,7 +171,7 @@ export function AuditActionButtons({
   const idle = `${base} text-slate-400 bg-slate-100 border border-slate-200 cursor-not-allowed`;
 
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-0.5">
       <button
         type="button"
         onClick={() => canApproveOrReject && run(approveSalesOrder)}
@@ -187,11 +187,7 @@ export function AuditActionButtons({
             : idle
         }
       >
-        {pending && canApproveOrReject ? (
-          <Loader2 className="w-3 h-3 animate-spin" />
-        ) : (
-          <Check className="w-3 h-3" />
-        )}
+        {pending && canApproveOrReject && <Loader2 className="w-3 h-3 animate-spin" />}
         Approve
       </button>
       <button
@@ -209,11 +205,7 @@ export function AuditActionButtons({
             : idle
         }
       >
-        {pending && canApproveOrReject ? (
-          <Loader2 className="w-3 h-3 animate-spin" />
-        ) : (
-          <X className="w-3 h-3" />
-        )}
+        {pending && canApproveOrReject && <Loader2 className="w-3 h-3 animate-spin" />}
         Reject
       </button>
       <button
@@ -231,11 +223,7 @@ export function AuditActionButtons({
             : idle
         }
       >
-        {pending && canCancel ? (
-          <Loader2 className="w-3 h-3 animate-spin" />
-        ) : (
-          <Undo2 className="w-3 h-3" />
-        )}
+        {pending && canCancel && <Loader2 className="w-3 h-3 animate-spin" />}
         Cancel
       </button>
       {deleteButton}

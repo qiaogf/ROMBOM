@@ -77,20 +77,11 @@ export default async function SalesOrderListPage({
         <div className="min-h-0 flex-1 overflow-auto">
           <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full table-fixed text-xs min-w-[674px]">
-                <colgroup>
-                  <col style={{ width: "88px" }} />
-                  <col style={{ width: "72px" }} />
-                  <col style={{ width: "64px" }} />
-                  <col style={{ width: "84px" }} />
-                  <col style={{ width: "100px" }} />
-                  <col style={{ width: "62px" }} />
-                  <col style={{ width: "170px" }} />
-                </colgroup>
+              <table className="w-full text-xs">
                 <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
                   <tr>
                     <th className="px-1.5 py-0.5 text-left">Customer</th>
-                    <th className="px-1.5 py-0.5">SalesOrder</th>
+                    <th className="px-1.5 py-0.5 text-center">SalesOrder</th>
                     <th className="px-1.5 py-0.5">Total</th>
                     <th className="px-1.5 py-0.5">Status</th>
                     <th className="px-1.5 py-0.5 text-center">Pay</th>
@@ -119,10 +110,10 @@ export default async function SalesOrderListPage({
                           <td className="px-1.5 py-0.5 text-slate-700 truncate">
                             {customerLabel(so.customer)}
                           </td>
-                          <td className="pl-0 pr-1.5 py-0.5">
+                          <td className="px-1.5 py-0.5 text-center">
                             <Link
                               href={`?id=${so.orderId}`}
-                              className={`relative -left-3 block truncate hover:underline ${
+                              className={`block truncate hover:underline ${
                                 isSelected
                                   ? "text-green-800 font-medium"
                                   : "text-green-700"
