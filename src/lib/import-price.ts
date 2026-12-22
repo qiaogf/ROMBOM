@@ -36,6 +36,28 @@ export function parseCsv(input: string): string[][] {
   return rows;
 }
 
+/** exceljs 单元格值归一化为文本，避免对象被 String() 成 "[object Object]"：
+ *  - 公式单元格 { formula, result } → 计算结果
+ *  - 超链接单元格 { text, hyperlink } → 取真实链接（Excel 常把 URL 自动存成超链接）
+ *  - 富文本单元格 { richText: [{ text }] } → 拼接纯文本
+ *  - 其余原始值直接转字符串
+ */
+function excelCellText(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v !== "object") return String(v);
+  const o = v as {
+    result?: unknown;
+    text?: unknown;
+    hyperlink?: unknown;
+    richText?: Array<{ text?: unknown }>;
+  };
+  if ("result" in o) return String(o.result ?? "");
+  if (o.hyperlink) return String(o.hyperlink);
+  if (Array.isArray(o.richText)) return o.richText.map((t) => String(t?.text ?? "")).join("");
+  if ("text" in o) return String(o.text ?? "");
+  return String(v);
+}
+
 /** Excel (.xlsx/.xls) parser via exceljs. Returns rows as string[][]. */
 export async function parseExcel(buffer: Buffer): Promise<string[][]> {
   const { Workbook } = await import("exceljs");
@@ -47,10 +69,7 @@ export async function parseExcel(buffer: Buffer): Promise<string[][]> {
   ws.eachRow({ includeEmpty: false }, (row: { eachCell: (opts: { includeEmpty: boolean }, cb: (cell: { value: unknown }) => void) => void }) => {
     const vals: string[] = [];
     row.eachCell({ includeEmpty: true }, (cell: { value: unknown }) => {
-      const v = cell.value;
-      if (v === null || v === undefined) vals.push("");
-      else if (typeof v === "object" && v !== null && "result" in (v as object)) vals.push(String((v as { result: unknown }).result));
-      else vals.push(String(v));
+      vals.push(excelCellText(cell.value));
     });
     rows.push(vals);
   });

@@ -228,13 +228,13 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
                         </div>
                       </td>
                       <td className="px-1.5 py-1 align-middle">
-                        {/* 有弹窗信息 → 型号变绿、可点击打开浮层；无弹窗 → 普通文字（搜索高亮流程不变） */}
+                        {/* 有弹窗信息 → 型号变蓝、可点击打开浮层；无弹窗 → 普通文字（搜索高亮流程不变） */}
                         {hasPopup(product) ? (
                           <button
                             type="button"
                             aria-haspopup="dialog"
                             onClick={() => setPopupProduct(product)}
-                            className="block w-full truncate text-left font-semibold text-green-600 hover:text-green-700 hover:underline"
+                            className="block w-full truncate text-left font-semibold text-blue-600 hover:text-blue-700 hover:underline"
                           >
                             <Highlight text={product.model} query={searchQuery} />
                           </button>
@@ -329,8 +329,8 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
                 onClick={(e) => e.stopPropagation()}
                 className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-lg bg-white p-4 shadow-xl"
               >
-                <div className="mb-2 flex items-start justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-slate-900">{popupProduct.model}</h3>
+                {/* 弹窗只保留关闭按钮，不显示型号名称；正文按 文字 → 图片 → 视频 排列 */}
+                <div className="mb-2 flex items-start justify-end gap-2">
                   <button
                     type="button"
                     aria-label="Close"

@@ -10,6 +10,7 @@ type StagedItemRow = Prisma.ImportBatchItemGetPayload<{
     itemId: true;
     model: true;
     productName: true;
+    brandName: true;
     sellPrice: true;
     moq: true;
     condition: true;
@@ -27,25 +28,19 @@ interface BatchItemsTableProps {
   itemSeriesMap: Map<string, ItemSeriesInfo>;
 }
 
+// 列宽紧凑自适应：table 不按容器拉伸、不截断内容，各列随内容定宽；
+// 总宽超出容器时由外层 overflow-x-auto 提供左右滑动条。
 export function BatchItemsTable({ stagedItems, itemSeriesMap }: BatchItemsTableProps) {
   return (
     <div className="bg-white border border-slate-200 rounded-md overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-xs">
-          <colgroup>
-            <col className="w-[16%]" />
-            <col className="w-[26%]" />
-            <col className="w-[20ch]" />
-            <col className="w-[11%]" />
-            <col className="w-[19%]" />
-            <col className="w-[13%]" />
-          </colgroup>
+        <table className="w-auto text-xs whitespace-nowrap">
           <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
             <tr>
+              <th className="px-1.5 py-1 text-left">Brand</th>
               <th className="px-1.5 py-1 text-left">Series</th>
-              <th className="px-1.5 py-1 text-left">Name</th>
               <th className="px-1.5 py-1 text-left">Model</th>
-              <th className="px-1.5 py-1 text-right">Price</th>
+              <th className="px-1.5 py-1 text-right">Unit Price</th>
               <th className="px-1.5 py-1 text-left">Condition</th>
               <th className="px-1.5 py-1 text-left">Leadtime</th>
             </tr>
@@ -60,30 +55,24 @@ export function BatchItemsTable({ stagedItems, itemSeriesMap }: BatchItemsTableP
             ) : (
               stagedItems.map((it) => {
                 const series = it.seriesId ? (itemSeriesMap.get(it.seriesId) ?? null) : null;
+                // Brand 优先取系列归属品牌，回退到 CSV 行内 Brand 列（无系列行也能显示）
+                const brandName = series?.brand?.brandName ?? it.brandName ?? null;
                 // Leadtime 统一文本（空值回退 In Stock）
                 const leadtimeText = formatLeadtime(it.leadTime);
                 return (
                   <tr key={it.itemId} className="hover:bg-slate-50">
                     <td className="px-1.5 py-1 text-slate-600">
-                      {series ? (
-                        <span className="block max-w-[110px] truncate" title={`${series.brand?.brandName ?? ""} / ${series.seriesName}`}>
-                          {series.brand?.brandName ? `${series.brand.brandName} / ` : ""}{series.seriesName}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 italic">—</span>
-                      )}
+                      {brandName ?? <span className="text-slate-400 italic">—</span>}
                     </td>
-                    <td className="px-1.5 py-1 text-slate-600" title={it.productName}>
-                      <span className="block truncate">{it.productName}</span>
+                    <td className="px-1.5 py-1 text-slate-600">
+                      {series ? series.seriesName : <span className="text-slate-400 italic">—</span>}
                     </td>
-                    <td className="px-1.5 py-1 font-medium text-slate-800" title={it.model}>
-                      <span className="block truncate">{it.model}</span>
-                    </td>
+                    <td className="px-1.5 py-1 font-medium text-slate-800">{it.model}</td>
                     <td className="px-1.5 py-1 text-right text-slate-700 tabular-nums">{formatUSD(it.sellPrice)}</td>
                     <td className="px-1.5 py-1 text-slate-600">
-                      {it.condition ? <span className="block truncate" title={it.condition}>{it.condition}</span> : <span className="text-slate-400 italic">—</span>}
+                      {it.condition ?? <span className="text-slate-400 italic">—</span>}
                     </td>
-                    <td className="px-1.5 py-1 text-slate-700 whitespace-nowrap">{leadtimeText}</td>
+                    <td className="px-1.5 py-1 text-slate-700">{leadtimeText}</td>
                   </tr>
                 );
               })

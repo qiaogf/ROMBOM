@@ -88,6 +88,7 @@ export async function getBatchDetailViewData(batchId: string, supplierId: string
       itemId: true,
       model: true,
       productName: true,
+      brandName: true,
       sellPrice: true,
       moq: true,
       condition: true,

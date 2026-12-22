@@ -18,9 +18,15 @@ import {
 import { ImportForm } from "./ImportForm";
 import { deleteSupplierImportBatch } from "@/app/actions/supplierActions";
 
-// 与 Admin 价格表模板同版式（xlsx，仅表头）：6 列 = 供应商上传实际生效字段；
+// 与 Admin 价格表模板同版式（xlsx，仅表头）：6 个基础列 + Popup Text/Image/Video 三列；
 // Stock Status 由 Leadtime 文本推导，MOQ 默认 1，类目由 Series 归属推导
 const TEMPLATE_XLSX = "/templates/supplier-price-template.xlsx";
+
+// 文件上传时间显示为 YY-MM-DD HH:mm（如 26-08-24 15:30）
+function formatUploadedAt(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${String(d.getFullYear()).slice(2)}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 interface SupplierBatchItem {
   importBatchId: string;
@@ -88,25 +94,18 @@ export function SupplierImportPanel({ batches, emptyHint }: SupplierImportPanelP
         {batches.length === 0 ? (
           <div className="py-8 text-center text-[11px] text-slate-400">{emptyHint ?? "No files yet."}</div>
         ) : (
-          <table className="w-full min-w-[680px] text-xs">
-            <colgroup>
-              <col className="w-[27%]" />
-              <col className="w-[16%]" />
-              <col className="w-[11%]" />
-              <col className="w-[12%]" />
-              <col className="w-[7%]" />
-              <col className="w-[7%]" />
-              <col className="w-[20%]" />
-            </colgroup>
+          // 列宽紧凑自适应：表格不按容器拉伸、不截断内容，各列随内容定宽；
+          // 总宽超出容器时由外层 overflow-auto 提供左右滑动条（纵向滚动不变）。
+          <table className="w-auto text-xs whitespace-nowrap">
             <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide sticky top-0 z-10">
               <tr>
                 <th className="px-1.5 py-1 text-left">File</th>
-                <th className="px-1.5 py-1 text-left">Series</th>
                 <th className="px-1.5 py-1 text-left">Live</th>
                 <th className="px-1.5 py-1 text-left">Status</th>
                 <th className="px-1.5 py-1 text-right">Rec</th>
                 <th className="px-1.5 py-1 text-right">Err</th>
                 <th className="px-1.5 py-1 text-left">Action</th>
+                <th className="px-1.5 py-1 text-left">Time</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -122,18 +121,9 @@ export function SupplierImportPanel({ batches, emptyHint }: SupplierImportPanelP
                         title={`View ${b.fileName} content`}
                       >
                         <FileText className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span className="whitespace-nowrap max-w-[140px] truncate">{b.fileName}</span>
+                        <span>{b.fileName}</span>
                         <ExternalLink className="w-2.5 h-2.5 text-slate-400 shrink-0" />
                       </Link>
-                    </td>
-                    <td className="px-1.5 py-1 text-slate-600">
-                      {b.series ? (
-                        <span className="block truncate" title={`${b.series.brand?.brandName ? b.series.brand.brandName + " / " : ""}${b.series.seriesName}`}>
-                          {b.series.seriesName}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 italic">—</span>
-                      )}
                     </td>
                     <td className="px-1.5 py-1 text-slate-600 whitespace-nowrap tabular-nums">
                       {b.approvedAt
@@ -196,6 +186,9 @@ export function SupplierImportPanel({ batches, emptyHint }: SupplierImportPanelP
                           <Trash2 className="w-2.5 h-2.5" /> Delete
                         </button>
                       )}
+                    </td>
+                    <td className="px-1.5 py-1 text-slate-600 whitespace-nowrap tabular-nums">
+                      {formatUploadedAt(b.importedAt)}
                     </td>
                   </tr>
                 );

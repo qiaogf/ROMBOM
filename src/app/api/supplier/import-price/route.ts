@@ -143,6 +143,10 @@ export async function POST(request: Request) {
     const weightUnit = (row[idx["weightunit"]] ?? "").trim() || null;
     const batteryAttributes = (row[idx["batteryattributes"]] ?? "").trim() || null;
     const datasheetLink = (row[idx["datasheetlink"]] ?? "").trim() || null;
+    // 弹窗三列：与 admin 价格表同字段，暂存后由 confirmImportBatch 写入 ModelPrice
+    const popupText = (row[idx["popuptext"]] ?? "").trim() || null;
+    const popupImage = (row[idx["popupimage"]] ?? "").trim() || null;
+    const popupVideo = (row[idx["popupvideo"]] ?? "").trim() || null;
     const brandName = (row[idx["brandname"]] ?? "").trim() || null;
     const length = lengthRaw ? toDecimal(lengthRaw) : null;
     const width = widthRaw ? toDecimal(widthRaw) : null;
@@ -242,6 +246,9 @@ export async function POST(request: Request) {
           weightUnit,
           batteryAttributes,
           datasheetLink,
+          popupText,
+          popupImage,
+          popupVideo,
           brandName,
           unit,
           costPrice,

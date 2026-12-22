@@ -44,6 +44,9 @@ export interface BatchItemRow {
   weightUnit: string | null;
   batteryAttributes: string | null;
   datasheetLink: string | null;
+  popupText: string | null;
+  popupImage: string | null;
+  popupVideo: string | null;
   brandName: string | null;
   series: BatchRowSeries | null;
   /** 行级 Self：true = 该型号可自助下单 */
@@ -67,6 +70,9 @@ export interface BatchModelPrice {
   weightUnit: string | null;
   batteryAttributes: string | null;
   datasheetLink: string | null;
+  popupText: string | null;
+  popupImage: string | null;
+  popupVideo: string | null;
   brandName: string | null;
   series: BatchRowSeries | null;
   /** 行级 Self：true = 该型号可自助下单 */
@@ -98,29 +104,43 @@ function formatText(value: string | null): ReactNode {
   return value;
 }
 
-// Datasheet Link 显示为可点击链接
-function formatLink(value: string | null): ReactNode {
-  if (!value) return <span className="text-slate-400 italic">—</span>;
-  const href = value.startsWith("http") ? value : `https://${value}`;
+// 长文本/链接列固定 30 字符宽：Description、Datasheet、Popup Text / Image / Video。
+// 单行省略 + title 悬浮看完整内容；空值也占位，保证列宽稳定，其余列按内容紧凑自适应。
+function FixedTextCell({ value }: { value: string | null }): ReactNode {
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="text-blue-600 hover:text-blue-800 underline truncate inline-block max-w-[140px]"
-      title={value}
-    >
-      {value}
-    </a>
+    <td className="px-1.5 py-1 text-slate-600 text-[11px]">
+      <span className="block w-[30ch] truncate" title={value ?? undefined}>
+        {formatText(value)}
+      </span>
+    </td>
   );
 }
 
-// 表头：18 列模板字段（Self 紧随 Model No. 之后）
+// Datasheet / Popup 图片与视频为链接：可点击新窗口打开，列宽同样固定 30ch
+function FixedLinkCell({ value }: { value: string | null }): ReactNode {
+  if (!value) return <FixedTextCell value={null} />;
+  const href = value.startsWith("http") ? value : `https://${value}`;
+  return (
+    <td className="px-1.5 py-1 text-[11px]">
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="block w-[30ch] truncate text-blue-600 hover:text-blue-800 underline"
+        title={value}
+      >
+        {value}
+      </a>
+    </td>
+  );
+}
+
+// 表头：21 列（Self 紧随 Model 之后；Datasheet 之后是 Popup 三列）
 const TABLE_HEADERS = [
   "Brand",
   "Series",
   "Product",
-  "Model No.",
+  "Model",
   "Self",
   "Description",
   "Origin",
@@ -135,12 +155,15 @@ const TABLE_HEADERS = [
   "Wt. Unit",
   "Battery Attr.",
   "Datasheet",
+  "Popup Text",
+  "Popup Image",
+  "Popup Video",
 ] as const;
 
 export function ImportBatchDetail({ batch, items, modelPrices, backHref }: ImportBatchDetailProps) {
   const isPending = batch.approvalStatus === "pending";
 
-  // 渲染一行 18 列数据（Series 取行级系列；Brand 列为 CSV 行内 brandName）
+  // 渲染一行 21 列数据（Series 取行级系列；Brand 列为 CSV 行内 brandName）
   function renderRowCells(row: BatchItemRow | BatchModelPrice): ReactNode {
     const isStaged = "itemId" in row;
     return (
@@ -165,9 +188,7 @@ export function ImportBatchDetail({ batch, items, modelPrices, backHref }: Impor
             disabled={batch.selfOrderAll}
           />
         </td>
-        <td className="px-1.5 py-1 text-slate-600 text-[11px] max-w-[180px]">
-          <span className="block truncate" title={row.description ?? undefined}>{formatText(row.description)}</span>
-        </td>
+        <FixedTextCell value={row.description} />
         <td className="px-1.5 py-1 text-slate-600 text-[11px]">{formatText(row.origin)}</td>
         <td className="px-1.5 py-1 text-slate-600 text-[11px]">{formatText(row.certification)}</td>
         <td className="px-1.5 py-1 text-left text-slate-600 tabular-nums text-[11px]">{formatNumber(row.length)}</td>
@@ -179,7 +200,10 @@ export function ImportBatchDetail({ batch, items, modelPrices, backHref }: Impor
         <td className="px-1.5 py-1 text-left text-slate-600 tabular-nums text-[11px]">{formatNumber(row.packingWeight)}</td>
         <td className="px-1.5 py-1 text-slate-600 text-[11px]">{formatText(row.weightUnit)}</td>
         <td className="px-1.5 py-1 text-slate-600 text-[11px]">{formatText(row.batteryAttributes)}</td>
-        <td className="px-1.5 py-1 text-slate-600 text-[11px]">{formatLink(row.datasheetLink)}</td>
+        <FixedLinkCell value={row.datasheetLink} />
+        <FixedTextCell value={row.popupText} />
+        <FixedLinkCell value={row.popupImage} />
+        <FixedLinkCell value={row.popupVideo} />
       </>
     );
   }
