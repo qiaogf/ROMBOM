@@ -234,7 +234,7 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
                             type="button"
                             aria-haspopup="dialog"
                             onClick={() => setPopupProduct(product)}
-                            className="block w-full truncate text-left font-semibold text-[#403A80] hover:text-[#403A80]/80 hover:underline"
+                            className="block w-full truncate text-left font-semibold text-[#722F37] hover:text-[#722F37]/80 hover:underline"
                           >
                             <Highlight text={product.model} query={searchQuery} />
                           </button>

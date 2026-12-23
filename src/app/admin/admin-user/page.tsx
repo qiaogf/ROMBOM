@@ -25,7 +25,7 @@ function AdminTable({ rows, currentAdminId }: { rows: AdminUser[]; currentAdminI
   return (
     <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] text-xs">
+        <table className="w-full text-xs">
           <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
             <tr>
               <th className="px-1.5 py-1 text-left whitespace-nowrap">Work ID</th>

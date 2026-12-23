@@ -82,13 +82,13 @@ export default async function CustomerListPage({
           <div className="min-h-0 flex-1 overflow-auto">
             <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[640px] text-xs table-fixed">
+                <table className="w-full text-xs">
                   <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
                     <tr>
-                      <th className="w-[100px] px-1.5 py-1 text-left whitespace-nowrap">Buyer ID</th>
-                      <th className="w-[220px] px-1.5 py-1 text-left">Email</th>
-                      <th className="w-[72px] px-1.5 py-1 text-left whitespace-nowrap">Active</th>
-                      <th className="w-[180px] px-1.5 py-1 text-left whitespace-nowrap">Act</th>
+                      <th className="px-1.5 py-1 text-left whitespace-nowrap">Buyer ID</th>
+                      <th className="px-1.5 py-1 text-left">Email</th>
+                      <th className="px-1.5 py-1 text-left whitespace-nowrap">Active</th>
+                      <th className="px-1.5 py-1 text-left whitespace-nowrap">Act</th>
                       <th className="px-1.5 py-1"></th>
                     </tr>
                   </thead>

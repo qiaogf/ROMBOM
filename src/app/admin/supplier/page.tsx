@@ -26,14 +26,14 @@ function SupplierTable({ rows }: { rows: SupplierRow[] }) {
   return (
     <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[680px] table-fixed text-xs">
+        <table className="w-full text-xs">
           <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
             <tr>
-              <th className="w-[90px] px-1 py-1 text-left whitespace-nowrap">Supplier ID</th>
-              <th className="w-[150px] px-1 py-1 text-left">Email</th>
-              <th className="w-[72px] px-1 py-1 text-left whitespace-nowrap">Active</th>
-              <th className="w-[180px] px-1 py-1 text-left whitespace-nowrap">Act</th>
-              <th className="w-[130px] px-1 py-1 text-left whitespace-nowrap">Brand</th>
+              <th className="px-1 py-1 text-left whitespace-nowrap">Supplier ID</th>
+              <th className="px-1 py-1 text-left">Email</th>
+              <th className="px-1 py-1 text-left whitespace-nowrap">Active</th>
+              <th className="px-1 py-1 text-left whitespace-nowrap">Act</th>
+              <th className="px-1 py-1 text-left whitespace-nowrap">Brand</th>
               <th className="px-1 py-1"></th>
             </tr>
           </thead>

@@ -124,16 +124,7 @@ export function SeriesContent({ series, brandOptions, categoryOptions }: SeriesC
   const leftSeries = series.slice(0, mid);
   const rightSeries = series.slice(mid);
 
-  const colgroup = (
-    <colgroup>
-      <col className="w-[21%]" />
-      <col className="w-[17%]" />
-      <col className="w-[14%]" />
-      <col className="w-[14%]" />
-      <col className="w-[10%]" />
-      <col className="w-[24%]" />
-    </colgroup>
-  );
+  const colgroup = null;
 
   const tableHead = (
     <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
@@ -314,7 +305,7 @@ export function SeriesContent({ series, brandOptions, categoryOptions }: SeriesC
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 xl:h-full items-start">
         <div className="min-w-0 w-full bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="overflow-auto xl:max-h-[calc(100dvh-5rem)]">
-            <table className="w-full min-w-[600px] table-fixed text-xs">
+            <table className="w-full text-xs">
               {colgroup}
               {tableHead}
               <tbody className="divide-y divide-slate-100">
@@ -336,7 +327,7 @@ export function SeriesContent({ series, brandOptions, categoryOptions }: SeriesC
         </div>
         <div className="min-w-0 w-full bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="overflow-auto xl:max-h-[calc(100dvh-5rem)]">
-            <table className="w-full min-w-[600px] table-fixed text-xs">
+            <table className="w-full text-xs">
               {colgroup}
               {tableHead}
               <tbody className="divide-y divide-slate-100">

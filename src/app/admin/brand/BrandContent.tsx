@@ -90,15 +90,7 @@ export function BrandContent({ brands }: BrandContentProps) {
   const leftBrands = brands.slice(0, mid);
   const rightBrands = brands.slice(mid);
 
-  const colgroup = (
-    <colgroup>
-      <col className="w-[22%]" />
-      <col className="w-[20%]" />
-      <col className="w-[15%]" />
-      <col className="w-[12%]" />
-      <col className="w-[31%]" />
-    </colgroup>
-  );
+  const colgroup = null;
 
   const tableHead = (
     <thead className="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wide">
@@ -253,7 +245,7 @@ export function BrandContent({ brands }: BrandContentProps) {
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 xl:h-full items-start">
         <div className="min-w-0 w-full bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="overflow-auto xl:max-h-[calc(100dvh-5rem)]">
-            <table className="w-full min-w-[520px] table-fixed text-xs">
+            <table className="w-full text-xs">
               {colgroup}
               {tableHead}
               <tbody className="divide-y divide-slate-100">
@@ -275,7 +267,7 @@ export function BrandContent({ brands }: BrandContentProps) {
         </div>
         <div className="min-w-0 w-full bg-white border border-slate-200 rounded-lg overflow-hidden">
           <div className="overflow-auto xl:max-h-[calc(100dvh-5rem)]">
-            <table className="w-full min-w-[520px] table-fixed text-xs">
+            <table className="w-full text-xs">
               {colgroup}
               {tableHead}
               <tbody className="divide-y divide-slate-100">
