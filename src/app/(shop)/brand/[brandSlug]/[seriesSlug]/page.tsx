@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { unstable_cache } from "next/cache";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
@@ -138,20 +139,20 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default async function SeriesDetailPage({ params, searchParams }: PageProps) {
-  const { brandSlug, seriesSlug } = await params;
-  const focusModel = toFocus((await searchParams).focus);
-  const seriesName = decodeURIComponent(seriesSlug);
-
-  const brand = await getBrandBySlug(brandSlug);
-  if (!brand) notFound();
-
+async function buildSeriesPageData(
+  brandId: string,
+  seriesName: string,
+): Promise<{
+  displaySeriesName: string;
+  displaySeriesDesc: string | null;
+  products: Product[];
+} | null> {
   // 先查 Series 表拿到权威系列名（精确匹配 slug）
   // 解决 slugify("LOGO!")="logo" 与 Series.slug="logo!" 不一致问题
   // 品牌页 ensureGroup 已改为优先用 Series.slug，所以 URL 里的 seriesSlug 应与 Series.slug 一致
   const seriesRecord = await prisma.series.findFirst({
     where: {
-      brandId: brand.id,
+      brandId,
       OR: [{ slug: seriesName }, { seriesName: seriesName }],
     },
     select: { seriesId: true, seriesName: true, description: true },
@@ -168,7 +169,7 @@ export default async function SeriesDetailPage({ params, searchParams }: PagePro
   if (seriesRecord) {
     products = await prisma.product.findMany({
       where: {
-        brandId: brand.id,
+        brandId,
         series: querySeriesName,
         status: "on_sale",
       },
@@ -185,7 +186,7 @@ export default async function SeriesDetailPage({ params, searchParams }: PagePro
     // 无 Series 记录 → 拉取品牌下全部在售产品，在 JS 中大小写不敏感过滤
     const allBrandProducts = await prisma.product.findMany({
       where: {
-        brandId: brand.id,
+        brandId,
         status: "on_sale",
       },
       include: {
@@ -214,8 +215,8 @@ export default async function SeriesDetailPage({ params, searchParams }: PagePro
     (seriesName === "(Others)" || seriesName === "Others" || normalizedSlug === "(others)" || normalizedSlug === "others");
 
   if (!seriesRecord && products.length === 0 && !isSpecialCategoryGroup) {
-    // 品牌下既无旧产品也无 Series 记录 → 该系列不存在
-    notFound();
+    // 品牌下既无旧产品也无 Series 记录 → 该系列不存在（由页面层转 404）
+    return null;
   }
 
   // 线上展示以 ModelPrice 为准：
@@ -237,13 +238,13 @@ export default async function SeriesDetailPage({ params, searchParams }: PagePro
     // 特殊类目：seriesId=null 的 ModelPrice，按 brandId 过滤
     // 同时过滤 brandId + categoryId（防止多个特殊类目混在一起）
     const catBrandLinks = await prisma.categoryBrand.findMany({
-      where: { brandId: brand.id, category: { slug: { not: "discontinued" } } },
+      where: { brandId, category: { slug: { not: "discontinued" } } },
       select: { categoryId: true },
     });
     const categoryIds = catBrandLinks.map((cb) => cb.categoryId);
     modelPrices = await prisma.modelPrice.findMany({
       where: {
-        brandId: brand.id,
+        brandId,
         seriesId: null,
         isActive: true,
         status: "on_sale",
@@ -283,8 +284,8 @@ export default async function SeriesDetailPage({ params, searchParams }: PagePro
     );
   }
 
-  // 兜底：如果仍无 ModelPrice 且无 Product → 404
-  if (displayModelPrices.length === 0 && products.length === 0) notFound();
+  // 兜底：如果仍无 ModelPrice 且无 Product → 404（由页面层转 404）
+  if (displayModelPrices.length === 0 && products.length === 0) return null;
   const modelPriceModels = new Set(displayModelPrices.map((mp) => mp.model));
   const productInfoMap = new Map(
     products
@@ -346,6 +347,31 @@ export default async function SeriesDetailPage({ params, searchParams }: PagePro
         };
       }),
   ];
+
+  return { displaySeriesName, displaySeriesDesc, products: mappedProducts };
+}
+
+/** 系列页数据整体走 Data Cache：仅 catalog / price-compare 变更时失效，其余请求不再串行查库 */
+async function getSeriesPageData(brandId: string, seriesName: string) {
+  const cached = unstable_cache(
+    () => buildSeriesPageData(brandId, seriesName),
+    ["series-page-data", brandId, seriesName],
+    { tags: ["catalog", "price-compare"], revalidate: 3600 },
+  );
+  return cached();
+}
+
+export default async function SeriesDetailPage({ params, searchParams }: PageProps) {
+  const { brandSlug, seriesSlug } = await params;
+  const focusModel = toFocus((await searchParams).focus);
+  const seriesName = decodeURIComponent(seriesSlug);
+
+  const brand = await getBrandBySlug(brandSlug);
+  if (!brand) notFound();
+
+  const data = await getSeriesPageData(brand.id, seriesName);
+  if (!data) notFound();
+  const { displaySeriesName, displaySeriesDesc, products: mappedProducts } = data;
 
   // 转换为 SeriesGroup 格式
   const seriesGroups: SeriesGroup[] = [{

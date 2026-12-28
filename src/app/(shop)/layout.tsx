@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
 import { Sidebar } from "@/components/layout/Sidebar";
-import { getAllCategoriesWithSlug, getAllBrandsWithSlug } from "@/actions/products";
+import { getAllCategoriesWithSlug, getAllBrandsWithSlug } from "@/lib/db/navigation";
 
 // Sidebar categories/brands change rarely — cache at build time and revalidate hourly.
 export const revalidate = 3600;

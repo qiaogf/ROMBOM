@@ -1,11 +1,9 @@
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight, Layers } from "lucide-react";
-import {
-  getCategoryBySlug,
-  getBrandsByCategorySlug,
-} from "@/lib/db-service";
+import { prisma } from "@/lib/prisma";
+import { getCategoryBySlug } from "@/lib/db-service";
 import {
   getBrandProductsGroupsByCategorySlug,
   getFlatPriceTableGroupsByCategorySlug,
@@ -17,9 +15,22 @@ import { hasCartableModel } from "@/lib/cart-display";
 
 const siteUrl = "https://mrobom.com";
 
+// 数据查询本身已走 Data Cache（tags: catalog / category-*），页面整体静态化：
+// 1 小时兜底，后台导入/类目/品牌变更通过 revalidateTag 即时失效。
+// 历史 ?brand= 链接由 proxy.ts 直接 308 到组合页，页面不再读取 searchParams。
+export const revalidate = 3600;
+
 interface PageProps {
   params: Promise<{ categorySlug: string }>;
-  searchParams: Promise<{ brand?: string }>;
+}
+
+/** 构建期预渲染所有在售类目页（新增类目走 on-demand ISR，不受影响） */
+export async function generateStaticParams() {
+  const categories = await prisma.category.findMany({
+    where: { isActive: true, slug: { not: "discontinued" } },
+    select: { slug: true },
+  });
+  return categories.map((c) => ({ categorySlug: c.slug }));
 }
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
@@ -32,23 +43,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   };
 }
 
-export default async function CategoryPage({ params, searchParams }: PageProps) {
+export default async function CategoryPage({ params }: PageProps) {
   const { categorySlug } = await params;
-  const { brand: brandSlug } = await searchParams;
 
   const category = await getCategoryBySlug(categorySlug);
   if (!category) notFound();
 
   const flatMode = isFlatCategory(category.name, categorySlug);
-
-  // 历史 ?brand= 链接 → 组合页：用永久跳转（308）合并权重，避免 GSC 记为临时重定向
-  if (brandSlug && !flatMode) {
-    const brands = await getBrandsByCategorySlug(categorySlug);
-    const hasBrand = brands.some((b) => b.slug === brandSlug);
-    if (hasBrand) {
-      permanentRedirect(`/catalog/${categorySlug}/${brandSlug}`);
-    }
-  }
 
   // === 两条路径 ===
   let flatSeriesGroups: Awaited<ReturnType<typeof getFlatPriceTableGroupsByCategorySlug>> | null = null;

@@ -7,13 +7,16 @@
  */
 import { useState, useCallback, useEffect } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { Mail } from "lucide-react";
 import { logout } from "@/app/actions/authActions";
 import { useCart } from "@/components/cart/CartProvider";
-import { EmailUsModal } from "./EmailUsModal";
-import { LoginModal } from "./LoginModal";
 import type { AccountRole } from "./AuthModal";
+
+// 弹窗仅在点击时挂载：按需加载，避免登录/邮件弹窗代码进入全站首屏 JS
+const EmailUsModal = dynamic(() => import("./EmailUsModal").then((m) => m.EmailUsModal));
+const LoginModal = dynamic(() => import("./LoginModal").then((m) => m.LoginModal));
 
 export function HeaderNav() {
   const [showEmail, setShowEmail] = useState(false);

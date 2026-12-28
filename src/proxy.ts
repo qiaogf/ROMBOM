@@ -158,6 +158,30 @@ function priceAntiScraping(request: NextRequest): NextResponse {
   return NextResponse.next();
 }
 
+// ── C. 历史 ?brand= 链接 → 组合页（原由类目页处理，挪到 Proxy 以便类目页走静态缓存）──
+
+/**
+ * 扁平类目（报价表直出）名单：这些类目带 ?brand= 时忽略参数、直接渲染报价表。
+ * 与 `isFlatCategory()` 保持一致 —— 新增扁平类目（名称含 <>()（））时需同步此名单。
+ */
+const FLAT_CATEGORY_SLUGS = new Set(["on-sale", "discontinued"]);
+
+function legacyCategoryBrandRedirect(request: NextRequest): NextResponse | null {
+  const { pathname, searchParams } = request.nextUrl;
+  const m = /^\/category\/([^/]+)\/?$/.exec(pathname);
+  if (!m) return null;
+
+  const categorySlug = m[1];
+  const brandSlug = searchParams.get("brand");
+  if (!brandSlug || FLAT_CATEGORY_SLUGS.has(categorySlug)) return null;
+
+  // 与原先 permanentRedirect 行为一致：308 且丢弃其余查询参数
+  const url = request.nextUrl.clone();
+  url.pathname = `/catalog/${categorySlug}/${brandSlug}`;
+  url.search = "";
+  return NextResponse.redirect(url, 308);
+}
+
 // ── 入口：按路径分流 ──
 
 export function proxy(request: NextRequest) {
@@ -170,6 +194,9 @@ export function proxy(request: NextRequest) {
   ) {
     return roleGuard(request);
   }
+
+  const legacyRedirect = legacyCategoryBrandRedirect(request);
+  if (legacyRedirect) return legacyRedirect;
 
   return priceAntiScraping(request);
 }

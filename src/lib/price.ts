@@ -16,8 +16,31 @@ function decimalToString(value: DecimalLike | string | number | null | undefined
   return "0";
 }
 
-export function decimalToNumber(value: DecimalLike | string | number | null | undefined): number {
-  return parseFloat(decimalToString(value));
+/**
+ * 安全取数：Prisma.Decimal 经 RSC 序列化后可能退化为 {s,e,d} 平面对象（原型丢失，
+ * Number() 会得 NaN）。兼容 数字 / 字符串 / 真Decimal / 序列化退化对象 四种形态。
+ */
+export function decimalToNumber(
+  value: DecimalLike | string | number | null | undefined,
+): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+  if (typeof value === "string") {
+    const n = parseFloat(value);
+    return Number.isNaN(n) ? 0 : n;
+  }
+  if (value && typeof value === "object") {
+    const obj = value as { s?: number; e?: number; d?: number[] };
+    if (Array.isArray(obj.d) && typeof obj.e === "number") {
+      const sign = obj.s === -1 ? -1 : 1;
+      const digits = obj.d.join("");
+      return sign * Number(digits) * Math.pow(10, obj.e - (obj.d.length - 1));
+    }
+    if (typeof obj === "object" && "toString" in obj) {
+      const n = parseFloat(String(value));
+      return Number.isNaN(n) ? 0 : n;
+    }
+  }
+  return 0;
 }
 
 export function formatUSD(amount: number | string | DecimalLike | null | undefined): string {

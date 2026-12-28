@@ -12,6 +12,7 @@
 //   5. 后台保留全部供应商报价记录（ModelPrice 行不删除），仅用 isWinnerPrice / isWinnerLeadTime 标记线上展示行
 //   6. 只刷新受影响类目/品牌的公开页缓存，不清全站缓存
 
+import { revalidateTag, unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/../prisma/generated/client";
 import { isSpecialCategoryName, leadTimeRank } from "@/lib/import-price";
@@ -25,13 +26,20 @@ import { expireStaleQuotes } from "@/lib/quote-validity";
 const COMPARE_SETTING_KEY = "priceCompareEnabled";
 
 export async function isPriceCompareEnabled(): Promise<boolean> {
-  try {
-    const row = await prisma.systemSetting.findUnique({ where: { key: COMPARE_SETTING_KEY } });
-    if (!row) return true; // 无记录 = 默认 ON（现状行为）
-    return row.value === "true";
-  } catch {
-    return true;
-  }
+  const cached = unstable_cache(
+    async (): Promise<boolean> => {
+      try {
+        const row = await prisma.systemSetting.findUnique({ where: { key: COMPARE_SETTING_KEY } });
+        if (!row) return true; // 无记录 = 默认 ON（现状行为）
+        return row.value === "true";
+      } catch {
+        return true;
+      }
+    },
+    ["price-compare-enabled"],
+    { tags: ["price-compare"], revalidate: 3600 }
+  );
+  return cached();
 }
 
 export async function setPriceCompareEnabled(enabled: boolean): Promise<void> {
@@ -40,6 +48,8 @@ export async function setPriceCompareEnabled(enabled: boolean): Promise<void> {
     create: { key: COMPARE_SETTING_KEY, value: String(enabled) },
     update: { value: String(enabled) },
   });
+  // 开关变更后立即失效缓存，保证前台下一次请求读到新值
+  revalidateTag("price-compare", { expire: 0 });
 }
 
 interface PriceCompareResult {
@@ -254,9 +264,10 @@ export async function runPriceComparison(): Promise<PriceCompareResult> {
 
     // ── 6. 刷新公开页缓存：仅受影响类目/品牌页（型号已无独立页面，不再按 productId 刷新）──
     if (winnerPriceIds.size > 0 || expired.modelsExpired > 0) {
-      const { revalidateTag } = await import("next/cache");
       for (const slug of categorySlugs) revalidateTag(`category-${slug}`, { expire: 0 });
       for (const slug of brandSlugs) revalidateTag(`brand-${slug}`, { expire: 0 });
+      // 系列页数据缓存按 catalog tag 存储（比价/加价后价格必须立即生效）
+      revalidateTag("catalog", { expire: 0 });
     }
 
     return result;

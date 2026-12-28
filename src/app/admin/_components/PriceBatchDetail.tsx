@@ -7,6 +7,7 @@ import type { Prisma } from "@/../prisma/generated/client";
 import { applyBatchMarkup, applyItemMarkup, applyModelMarkup } from "@/app/actions/adminActions";
 import { formatLeadtime } from "@/lib/cart-display";
 import { formatUSDSafe } from "@/lib/format";
+import { decimalToNumber } from "@/lib/price";
 
 interface PriceBatchDetailItem {
   importBatchId: string;
@@ -70,28 +71,6 @@ function StockBadge({ leadTime }: { leadTime: string | null }) {
       {formatLeadtime(leadTime)}
     </span>
   );
-}
-
-/**
- * 安全取数：Prisma.Decimal 经 RSC 序列化后可能退化为 {s,e,d} 平面对象（原型丢失，
- * Number() 会得 NaN）。兼容 数字 / 字符串 / 真Decimal / 序列化退化对象 四种形态。
- */
-function decimalToNumber(value: unknown): number {
-  if (typeof value === "number") return value;
-  if (typeof value === "string") {
-    const n = parseFloat(value);
-    return Number.isNaN(n) ? 0 : n;
-  }
-  if (value && typeof value === "object") {
-    const obj = value as { s?: number; e?: number; d?: number[] };
-    if (Array.isArray(obj.d) && typeof obj.e === "number") {
-      const sign = obj.s === -1 ? -1 : 1;
-      const digits = obj.d.join("");
-      return sign * Number(digits) * Math.pow(10, obj.e - (obj.d.length - 1));
-    }
-  }
-  const n = Number(value);
-  return Number.isFinite(n) ? n : 0;
 }
 
 /** 行级 Markup 显示值：null → 空串（占位符 0），否则输出数值字符串 */
