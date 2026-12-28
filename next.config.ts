@@ -22,6 +22,13 @@ const nextConfig: NextConfig = {
         port: "",
         pathname: "/api/text_to_image/**",
       },
+      // 弹窗图片存储（R2 + 自定义域名）：原图 2–3MB，经 next/image 优化后约 100KB
+      {
+        protocol: "https",
+        hostname: "media.mrobom.com",
+        port: "",
+        pathname: "/products/**",
+      },
     ],
     deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048, 3840],
     imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],

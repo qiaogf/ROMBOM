@@ -39,6 +39,20 @@ function isVideoFile(url: string): boolean {
   return /\.(mp4|webm|ogg|mov|m4v)([?#]|$)/i.test(url);
 }
 
+/** 弹窗图片走 next/image 优化：media.mrobom.com 原图 2–3MB → avif/webp 约 100KB */
+function optimizedImageUrl(src: string, w: number): string {
+  return `/_next/image?url=${encodeURIComponent(src)}&w=${w}&q=75`;
+}
+
+/** 悬停/聚焦型号时预热弹窗图片，点击打开时直接命中浏览器缓存 */
+function prefetchPopupImage(src: string) {
+  if (typeof window === "undefined") return;
+  for (const w of [640, 828]) {
+    const img = new window.Image();
+    img.src = optimizedImageUrl(src, w);
+  }
+}
+
 interface ProductPriceTableProps {
   seriesGroups: SeriesGroup[];
   searchQuery?: string;
@@ -234,6 +248,8 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
                             type="button"
                             aria-haspopup="dialog"
                             onClick={() => setPopupProduct(product)}
+                            onPointerEnter={() => product.popupImage && prefetchPopupImage(product.popupImage)}
+                            onFocus={() => product.popupImage && prefetchPopupImage(product.popupImage)}
                             className="block w-full truncate text-left font-semibold text-[#800020] hover:text-[#800020]/80 hover:underline"
                           >
                             <Highlight text={product.model} query={searchQuery} />
@@ -347,9 +363,11 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
                 ) : null}
                 {popupProduct.popupImage ? (
                   <img
-                    src={popupProduct.popupImage}
+                    src={optimizedImageUrl(popupProduct.popupImage, 828)}
+                    srcSet={[640, 828, 1080].map((w) => `${optimizedImageUrl(popupProduct.popupImage!, w)} ${w}w`).join(", ")}
+                    sizes="(max-width: 640px) 92vw, 620px"
                     alt={`${popupProduct.model} detail`}
-                    loading="lazy"
+                    decoding="async"
                     className="mt-3 h-auto w-full rounded border border-slate-200"
                   />
                 ) : null}
