@@ -26,6 +26,7 @@ import {
 import { computeQuoteValidUntil } from "@/lib/quote-validity";
 import { slugify } from "@/lib/db/types";
 import { revalidatePublicQuotePages } from "./revalidate-helpers";
+import { replaceSameNameAdminBatches } from "./delete";
 
 // ── 管理员确认批次上线 ──
 export async function confirmImportBatch(formData: FormData): Promise<{ success: boolean; message: string }> {
@@ -509,6 +510,17 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
         data: { approvalStatus: "pending", approvedAt: null, approvedById: null },
       });
       throw writeErr;
+    }
+
+    // ── 同名文件覆盖（仅 admin）：命名相同的旧文件视为整表替换 ──
+    // 旧批次中新文件已不含的型号：未被订单引用则删除，被订单引用则保留下架；旧批次清空后删除记录
+    if (batch.sourceType === "admin") {
+      const replaced = await replaceSameNameAdminBatches(importBatchId);
+      if (!replaced.success) {
+        console.error(
+          `[confirmImportBatch] same-name replace failed batch=${importBatchId}: ${replaced.message}`,
+        );
+      }
     }
 
     // ── 比价任务：新价格表上线后自动比对所有 Approved 文件，写产品 ListPrice ──
