@@ -59,6 +59,7 @@ async function searchUncached(trimmed: string): Promise<SeriesGroup[]> {
         popupText: true,
         popupImage: true,
         popupVideo: true,
+        updatedAt: true,
         categoryId: true,
         brandId: true,
         supplierId: true,

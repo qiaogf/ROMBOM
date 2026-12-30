@@ -54,6 +54,8 @@ interface ComparisonRowShape {
   popupText: string | null;
   popupImage: string | null;
   popupVideo: string | null;
+  /** 弹窗图片 URL 的缓存版本来源（型号行更新时间） */
+  updatedAt?: Date | string | null;
 }
 
 /** 产品表属性行（quoteKey 前缀 base|）与价格表报价行的区分 */
@@ -84,6 +86,18 @@ export function filterPricedRows<T extends ComparisonRowShape>(rows: T[]): T[] {
   return rows.filter((row) => toNumber(row.sellPrice) > 0);
 }
 
+/**
+ * 弹窗图片 URL 追加版本参数（换图自动失效缓存）。
+ * 弹窗图片以「同路径覆盖」方式更新时 URL 不变，浏览器/图片优化器会一直命中旧结果；
+ * 用该型号行的 updatedAt 作版本号：重新导入产品表后时间戳变化 → URL 变化 → 缓存自然失效。
+ */
+function withImageVersion(url: string, updatedAt?: Date | string | null): string {
+  if (!updatedAt) return url;
+  const ts = new Date(updatedAt).getTime();
+  if (!Number.isFinite(ts)) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}v=${ts}`;
+}
+
 /** 弹窗三列：价格表行非空字段优先（覆盖产品表同型号），逐字段独立回退产品表 base 行 */
 export function resolvePopupFields(rows: ComparisonRowShape[]): {
   popupText: string | null;
@@ -92,12 +106,18 @@ export function resolvePopupFields(rows: ComparisonRowShape[]): {
 } {
   const baseRow = rows.find(isBaseQuoteRow) ?? null;
   const priceRows = rows.filter((row) => !isBaseQuoteRow(row));
-  const pick = (field: "popupText" | "popupImage" | "popupVideo") =>
-    priceRows.map((row) => row[field]).find((v): v is string => Boolean(v)) ?? baseRow?.[field] ?? null;
+  // 逐字段取「第一个有值的行」，并保留该行自身用于携带图片版本号
+  const pickRow = (field: "popupText" | "popupImage" | "popupVideo") =>
+    priceRows.find((row) => Boolean(row[field])) ?? (baseRow?.[field] ? baseRow : null);
+  const textRow = pickRow("popupText");
+  const imageRow = pickRow("popupImage");
+  const videoRow = pickRow("popupVideo");
   return {
-    popupText: pick("popupText"),
-    popupImage: pick("popupImage"),
-    popupVideo: pick("popupVideo"),
+    popupText: textRow?.popupText ?? null,
+    popupImage: imageRow?.popupImage
+      ? withImageVersion(imageRow.popupImage, imageRow.updatedAt)
+      : null,
+    popupVideo: videoRow?.popupVideo ?? null,
   };
 }
 
