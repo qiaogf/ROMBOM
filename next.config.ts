@@ -32,7 +32,10 @@ const nextConfig: NextConfig = {
     ],
     deviceSizes: [640, 750, 828, 1080, 1200, 1920, 2048, 3840],
     imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],
-    minimumCacheTTL: 60 * 60 * 24 * 30,
+    // 弹窗图片（media.mrobom.com）常以「同路径覆盖」方式更新：
+    // TTL 过长会让浏览器把旧的优化结果缓存 30 天、换图后前端长时间显示旧图。
+    // 1 小时：换图后最迟 1 小时自动生效，强刷/无痕可立即验证。
+    minimumCacheTTL: 60 * 60,
     dangerouslyAllowSVG: true,
     contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",
   },
