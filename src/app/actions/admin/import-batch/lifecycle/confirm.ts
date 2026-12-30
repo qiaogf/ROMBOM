@@ -513,7 +513,7 @@ export async function confirmImportBatch(formData: FormData): Promise<{ success:
     }
 
     // ── 同名文件覆盖（仅 admin）：命名相同的旧文件视为整表替换 ──
-    // 旧批次中新文件已不含的型号：未被订单引用则删除，被订单引用则保留下架；旧批次清空后删除记录
+    // 旧批次中新文件已不含的型号：仅被「可支付订单」引用时保留下架，其余删除；旧批次清空后删除记录
     if (batch.sourceType === "admin") {
       const replaced = await replaceSameNameAdminBatches(importBatchId);
       if (!replaced.success) {

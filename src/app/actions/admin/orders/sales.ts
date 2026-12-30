@@ -8,6 +8,8 @@ import { canAdminApproveOrReject, canAdminCancel } from "@/app/actions/order/sta
 import { isValidOrderTerm, type OrderTermField } from "@/lib/order-terms";
 import { round4 } from "./shared";
 import { generatePurchaseOrders } from "@/app/actions/order/mutations/create-full-helpers";
+import { cleanupStaleModelPrices } from "@/app/actions/admin/import-batch/lifecycle/cleanup";
+import { revalidatePublicQuotePages } from "@/app/actions/admin/import-batch/lifecycle/revalidate-helpers";
 
 // ============ 订单审核 ============
 
@@ -83,9 +85,9 @@ export async function cancelSalesOrder(formData: FormData): Promise<{ success: b
   try {
     const result = await prisma.$transaction(async (tx) => {
       const order = await tx.salesOrder.findUnique({ where: { orderId } });
-      if (!order) return { success: false, message: "Sales order not found." };
+      if (!order) return { success: false, message: "Sales order not found.", removedModels: 0 };
       if (order.orderStatus === "cancelled") {
-        return { success: false, message: "This order is already cancelled." };
+        return { success: false, message: "This order is already cancelled.", removedModels: 0 };
       }
       if (
         !canAdminCancel({
@@ -101,6 +103,7 @@ export async function cancelSalesOrder(formData: FormData): Promise<{ success: b
             order.auditStatus !== "approved"
               ? "Only approved orders can be cancelled."
               : "The customer has not submitted a cancellation request.",
+          removedModels: 0,
         };
       }
       await tx.salesOrder.update({ where: { orderId }, data: { orderStatus: "cancelled" } });
@@ -109,8 +112,22 @@ export async function cancelSalesOrder(formData: FormData): Promise<{ success: b
         where: { salesOrderId: orderId },
         data: { poStatus: "cancelled", auditStatus: "pending" },
       });
-      return { success: true, message: "Order cancelled and linked purchase orders voided." };
-    });
+      // 已取消订单不再属于「可支付订单」：同名覆盖时为它保留的型号若已无其它可支付订单引用，回查清理
+      const items = await tx.salesOrderItem.findMany({
+        where: { orderId },
+        select: { modelPriceId: true },
+      });
+      const removedModels = await cleanupStaleModelPrices(
+        tx,
+        items.map((item) => item.modelPriceId),
+      );
+      return {
+        success: true,
+        message: "Order cancelled and linked purchase orders voided.",
+        removedModels,
+      };
+    }, { maxWait: 20000, timeout: 60000 });
+    if (result.removedModels > 0) await revalidatePublicQuotePages();
     return result;
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown error";
@@ -119,13 +136,26 @@ export async function cancelSalesOrder(formData: FormData): Promise<{ success: b
 }
 
 // 删除销售订单（SalesOrderItem 由 onDelete: Cascade 自动清理）
+// 删除后回查清理「僵尸型号」：同名覆盖时仅因本订单而保留下架的型号，若已无任何可支付订单引用，
+// 且最新产品表已不含该型号，则一并删除型号行及其孤儿系列 / 品牌 / 品类关联。
 export async function deleteSalesOrder(formData: FormData): Promise<{ success: boolean; message: string }> {
   const orderId = (formData.get("orderId") as string)?.trim();
   if (!orderId) return { success: false, message: "Order ID is required." };
   const session = await getAdminSession();
   if (!session) return { success: false, message: "Unauthorized. Admin login required." };
   try {
-    await prisma.salesOrder.delete({ where: { orderId } });
+    const removedModels = await prisma.$transaction(async (tx) => {
+      const items = await tx.salesOrderItem.findMany({
+        where: { orderId },
+        select: { modelPriceId: true },
+      });
+      await tx.salesOrder.delete({ where: { orderId } });
+      return cleanupStaleModelPrices(
+        tx,
+        items.map((item) => item.modelPriceId),
+      );
+    }, { maxWait: 20000, timeout: 60000 });
+    if (removedModels > 0) await revalidatePublicQuotePages();
     return { success: true, message: "Sales order deleted." };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown error";
@@ -228,7 +258,7 @@ export async function deleteSalesOrderItem(formData: FormData): Promise<{ succes
   const session = await getAdminSession();
   if (!session) return { success: false, message: "Unauthorized. Admin login required." };
   try {
-    await prisma.$transaction(async (tx) => {
+    const removedModels = await prisma.$transaction(async (tx) => {
       const item = await tx.salesOrderItem.findUnique({ where: { itemId } });
       if (!item) throw new Error("Sales order item not found.");
       await tx.salesOrderItem.delete({ where: { itemId } });
@@ -247,7 +277,10 @@ export async function deleteSalesOrderItem(formData: FormData): Promise<{ succes
           ),
         },
       });
-    });
+      // 减行后该型号若已无任何可支付订单引用，回查清理同名覆盖残留的僵尸型号
+      return cleanupStaleModelPrices(tx, [item.modelPriceId]);
+    }, { maxWait: 20000, timeout: 60000 });
+    if (removedModels > 0) await revalidatePublicQuotePages();
     return { success: true, message: "Item deleted." };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown error";

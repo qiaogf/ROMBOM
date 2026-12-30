@@ -8,6 +8,8 @@ import type { OrderActionResult, OrderWithItems, CreateOrderData } from "../shar
 import { serializeDecimals } from "../shared";
 import type { Prisma } from "@/../prisma/generated/client";
 import { validateOrderData } from "./shared";
+import { cleanupStaleModelPrices } from "@/app/actions/admin/import-batch/lifecycle/cleanup";
+import { revalidatePublicQuotePages } from "@/app/actions/admin/import-batch/lifecycle/revalidate-helpers";
 import {
   canSubmit,
   canWithdraw,
@@ -149,6 +151,7 @@ export async function withdrawOrderToCart(orderId: string): Promise<OrderActionR
       return { success: false, message: "Invalid order ID" };
     }
 
+    let removedModels = 0;
     const result = await prisma.$transaction(async (tx) => {
       const order = await tx.salesOrder.findUnique({
         where: { orderId },
@@ -210,9 +213,17 @@ export async function withdrawOrderToCart(orderId: string): Promise<OrderActionR
       // 4) 删除订单（级联删除订单项）
       await tx.salesOrder.delete({ where: { orderId } });
 
+      // 5) 撤回后订单不再是可支付订单：同名产品表覆盖时仅因本单保留的遗留型号，
+      //    若已无其它可支付订单引用且不在最新产品表中，回查清理
+      removedModels = await cleanupStaleModelPrices(
+        tx,
+        order.items.map((item) => item.modelPriceId),
+      );
+
       return { success: true, message: "Order withdrawn. Items returned to cart." };
     }, { maxWait: 20000, timeout: 60000 }) as OrderActionResult;
 
+    if (removedModels > 0) await revalidatePublicQuotePages();
     return result;
   } catch (error) {
     console.error("Withdraw order error:", error);

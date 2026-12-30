@@ -65,6 +65,10 @@ export async function createOrderFromCart(): Promise<OrderActionResult> {
       if (!mp && product && product.status !== "on_sale") {
         return { success: false, message: `${productName} is no longer available` };
       }
+      // 型号行必须仍是线上在售：同名产品表覆盖后仅为历史订单保留下架的遗留行不可再下单
+      if (mp && (mp.status !== "on_sale" || !mp.isActive)) {
+        return { success: false, message: `${productName} is no longer available` };
+      }
       if (item.quantity <= 0) {
         return { success: false, message: "Invalid item quantity in cart" };
       }

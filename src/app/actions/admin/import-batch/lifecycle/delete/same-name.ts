@@ -1,15 +1,24 @@
 "use server";
 
 import { prisma } from "@/lib/prisma";
-import { deleteOrphanSeries, removeEmptyCategoryBrands } from "../cleanup";
+import {
+  PAYABLE_ORDER_ITEM_FILTER,
+  deleteOrphanBrands,
+  deleteOrphanSeries,
+  removeEmptyCategoryBrands,
+} from "../cleanup";
 import { revalidatePublicQuotePages } from "../revalidate-helpers";
 
-// ── 同名文件覆盖（仅 admin）：确认新批次后，清理同名旧 admin 批次里「新文件已不含」的型号 ──
+// ── 同名文件覆盖（仅 admin）：确认新批次后，整表替换同名旧 admin 批次 ──
 // 规则：
-//   1. 只作用于 sourceType=admin（供应商文件互不干扰）
-//   2. 不限定类目：同名文件视为整表替换
-//   3. 旧批次清空后删除批次记录（暂存行级联清理）
-//   4. 已被销售订单引用的型号保留记录、仅下架（status=off_sale），不影响订单关联与快照
+//   1. 只作用于 sourceType=admin（供应商文件互不干扰），同 batchType + 同文件名（大小写不敏感）
+//   2. 新产品表完全覆盖旧表：新表已不含的品牌 / 系列 / 产品名称 / 型号信息全部删除
+//   3. 唯一例外是「可支付订单」引用的型号（全自助 Self 订单 Submit 后即 approved，
+//      非全自助订单需管理者 Approve 后才 approved，且订单未取消）：
+//      这些型号保留记录、仅下架（status=off_sale），订单关联与快照不受影响
+//   4. 草稿 / 待审核 / 已驳回 / 已取消订单引用的型号不保留（仅剩订单快照字段）
+//   5. 旧批次清空后删除批次记录（暂存行级联清理）；孤儿系列、失效品类关联、
+//      已无任何归属数据的品牌一并清理
 export async function replaceSameNameAdminBatches(newImportBatchId: string): Promise<{
   success: boolean;
   removed: number;
@@ -42,26 +51,53 @@ export async function replaceSameNameAdminBatches(newImportBatchId: string): Pro
     }
 
     const result = await prisma.$transaction(async (tx) => {
-      // 新文件保留的型号集合
-      const newRows = await tx.importBatchItem.findMany({
-        where: { importBatchId: newImportBatchId },
-        select: { model: true },
-      });
-      const keepModels = [...new Set(newRows.map((r) => r.model).filter((m) => m.length > 0))];
+      // 新文件保留的型号集合（confirm 已写入 ModelPrice；暂存行兜底）与品牌集合
+      const [newModelRows, newItemRows] = await Promise.all([
+        tx.modelPrice.findMany({
+          where: { importBatchId: newImportBatchId },
+          select: { model: true, brandId: true },
+        }),
+        tx.importBatchItem.findMany({
+          where: { importBatchId: newImportBatchId },
+          select: { model: true },
+        }),
+      ]);
+      const keepModels = [
+        ...new Set(
+          [...newModelRows.map((r) => r.model), ...newItemRows.map((r) => r.model)].filter(
+            (m) => m.length > 0,
+          ),
+        ),
+      ];
+      const keepBrandIds = new Set(
+        newModelRows.map((r) => r.brandId).filter((id): id is string => !!id),
+      );
+
       // 旧批次里、型号不在新文件中的行
       const staleWhere =
         keepModels.length > 0
           ? { importBatchId: { in: oldIds }, model: { notIn: keepModels } }
           : { importBatchId: { in: oldIds } };
 
-      // 已被销售订单引用：保留行并下架，订单关联/快照不受影响
+      // 旧行涉及的品牌：新文件已完全不含的品牌在数据清空后删除
+      const staleBrandRows = await tx.modelPrice.findMany({
+        where: staleWhere,
+        select: { brandId: true },
+        distinct: ["brandId"],
+      });
+      const staleBrandIds = staleBrandRows
+        .map((r) => r.brandId)
+        .filter((id): id is string => !!id);
+
+      // 可支付订单仍引用：保留行并下架（isActive=false 作为「仅因订单保留」标记，
+      // 供管理者删单/取消订单时回查清理，见 cleanupStaleModelPrices）
       const hidden = await tx.modelPrice.updateMany({
-        where: { ...staleWhere, orderItems: { some: {} } },
-        data: { status: "off_sale" },
+        where: { ...staleWhere, orderItems: { some: PAYABLE_ORDER_ITEM_FILTER } },
+        data: { status: "off_sale", isActive: false },
       });
 
-      // 未被订单引用：物理删除
-      const deletableWhere = { ...staleWhere, orderItems: { none: {} } };
+      // 其余旧行（含仅被草稿/待审核/已驳回/已取消订单引用的型号）：物理删除
+      const deletableWhere = { ...staleWhere, orderItems: { none: PAYABLE_ORDER_ITEM_FILTER } };
       const touched = await tx.modelPrice.findMany({
         where: deletableWhere,
         select: { seriesId: true, brandId: true, categoryId: true },
@@ -98,8 +134,14 @@ export async function replaceSameNameAdminBatches(newImportBatchId: string): Pro
       }
       await removeEmptyCategoryBrands(tx, categoryBrandPairs.values());
 
+      // 新文件已不包含的品牌：无系列 / 型号 / 旧产品时整体删除（品牌 + 系列 + 产品名称都已不存在）
+      await deleteOrphanBrands(
+        tx,
+        staleBrandIds.filter((id) => !keepBrandIds.has(id)),
+      );
+
       return { removed: removed.count, hidden: hidden.count, deletedBatches };
-    });
+    }, { maxWait: 20000, timeout: 120_000 });
 
     return { success: true, ...result };
   } catch (err) {
