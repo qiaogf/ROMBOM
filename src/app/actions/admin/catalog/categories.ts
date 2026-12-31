@@ -3,10 +3,12 @@
 // Category CRUD server actions.
 
 import { prisma } from "@/lib/prisma";
-import { slugify, ensureUniqueSlug, refreshCatalogCache } from "./shared";
+import { slugify, ensureUniqueSlug, refreshCatalogCache, denyUnlessAdmin } from "./shared";
 
 // ── 创建 Category ──
 export async function createCategory(formData: FormData): Promise<{ success: boolean; message: string; categoryId?: string }> {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
   const categoryName = (formData.get("categoryName") as string)?.trim();
   const parentId = (formData.get("parentId") as string)?.trim() || "0";
   const briefDesc = (formData.get("briefDesc") as string)?.trim() || undefined;
@@ -41,6 +43,8 @@ export async function createCategory(formData: FormData): Promise<{ success: boo
 
 // ── 删除 Category ──
 export async function deleteCategory(formData: FormData): Promise<{ success: boolean; message: string }> {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
   const categoryId = (formData.get("categoryId") as string)?.trim();
   if (!categoryId) return { success: false, message: "Category ID is required." };
 
@@ -78,6 +82,8 @@ export async function deleteCategory(formData: FormData): Promise<{ success: boo
 
 // ── 修改 Category（名称 / 父级 / 启用状态）──
 export async function updateCategory(formData: FormData): Promise<{ success: boolean; message: string }> {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
   const categoryId = (formData.get("categoryId") as string)?.trim();
   const categoryName = (formData.get("categoryName") as string)?.trim();
   const parentIdRaw = (formData.get("parentId") as string)?.trim();

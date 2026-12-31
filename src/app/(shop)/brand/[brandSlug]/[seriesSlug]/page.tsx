@@ -395,7 +395,7 @@ export default async function SeriesDetailPage({ params, searchParams }: PagePro
     <div className="flex-1 min-h-0 overflow-y-scroll main-scrollbar">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(seriesJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(seriesJsonLd).replace(/</g, "\\u003c") }}
       />
       <div className="h-0.5 bg-amber-400 shrink-0"></div>
       <div className="px-3 sm:px-4 pt-3 pb-8">

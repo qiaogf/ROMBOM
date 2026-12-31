@@ -3,10 +3,12 @@
 // Brand CRUD server actions.
 
 import { prisma } from "@/lib/prisma";
-import { slugify, ensureUniqueSlug, refreshCatalogCache } from "./shared";
+import { slugify, ensureUniqueSlug, refreshCatalogCache, denyUnlessAdmin } from "./shared";
 
 // ── 创建 Brand ──
 export async function createBrand(formData: FormData): Promise<{ success: boolean; message: string; brandId?: string }> {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
   const brandName = (formData.get("brandName") as string)?.trim();
   const supplierIdRaw = (formData.get("supplierId") as string)?.trim();
   const description = (formData.get("description") as string)?.trim() || undefined;
@@ -40,6 +42,8 @@ export async function createBrand(formData: FormData): Promise<{ success: boolea
 
 // ── 修改 Brand（名称 / 供应商 / 启用状态）──
 export async function updateBrand(formData: FormData): Promise<{ success: boolean; message: string }> {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
   const brandId = (formData.get("brandId") as string)?.trim();
   const brandName = (formData.get("brandName") as string)?.trim();
   const supplierId = (formData.get("supplierId") as string)?.trim();
@@ -118,6 +122,8 @@ export async function updateBrand(formData: FormData): Promise<{ success: boolea
 
 // ── 删除品牌（深级联：型号价格/系列/旧Product/品类关联）──
 export async function deleteBrand(formData: FormData): Promise<{ success: boolean; message: string }> {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
   const brandId = (formData.get("brandId") as string)?.trim();
   if (!brandId) return { success: false, message: "Brand ID is required." };
 

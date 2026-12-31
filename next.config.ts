@@ -36,8 +36,8 @@ const nextConfig: NextConfig = {
     // TTL 过长会让浏览器把旧的优化结果缓存 30 天、换图后前端长时间显示旧图。
     // 1 小时：换图后最迟 1 小时自动生效，强刷/无痕可立即验证。
     minimumCacheTTL: 60 * 60,
-    dangerouslyAllowSVG: true,
-    contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",
+    // 安全：SVG 会触发 Next 图片优化接口的未认证 RCE（GHSA），站内弹窗图片均为 jpg，
+    // 因此不开启 dangerouslyAllowSVG。
   },
   transpilePackages: [],
   experimental: {

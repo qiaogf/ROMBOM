@@ -4,10 +4,12 @@
 
 import { prisma } from "@/lib/prisma";
 import { resolveCategoryIdForBrand } from "@/lib/db-service";
-import { slugify, ensureUniqueSlug, refreshCatalogCache } from "./shared";
+import { slugify, ensureUniqueSlug, refreshCatalogCache, denyUnlessAdmin } from "./shared";
 
 // ── 创建 Series ──
 export async function createSeries(formData: FormData): Promise<{ success: boolean; message: string; seriesId?: string }> {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
   const seriesName = (formData.get("seriesName") as string)?.trim();
   const brandId = (formData.get("brandId") as string)?.trim();
   const categoryIdRaw = (formData.get("categoryId") as string)?.trim();
@@ -55,6 +57,8 @@ export async function createSeries(formData: FormData): Promise<{ success: boole
 
 // ── 修改 Series（名称 / 品牌 / 品类 / 启用状态）──
 export async function updateSeries(formData: FormData): Promise<{ success: boolean; message: string }> {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
   const seriesId = (formData.get("seriesId") as string)?.trim();
   const seriesName = (formData.get("seriesName") as string)?.trim();
   const brandIdRaw = (formData.get("brandId") as string)?.trim();
@@ -170,6 +174,8 @@ export async function updateSeries(formData: FormData): Promise<{ success: boole
 
 // ── 删除系列（级联型号价格；若品牌在该品类下再无系列则同步移除 CategoryBrand 关联）──
 export async function deleteSeries(formData: FormData): Promise<{ success: boolean; message: string }> {
+  const denied = await denyUnlessAdmin();
+  if (denied) return denied;
   const seriesId = (formData.get("seriesId") as string)?.trim();
   if (!seriesId) return { success: false, message: "Series ID is required." };
 
