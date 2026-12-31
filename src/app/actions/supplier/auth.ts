@@ -11,6 +11,7 @@ import {
   verifyPasswordLegacyCompatible,
   signSessionToken,
 } from "@/lib/security";
+import { issueVerificationEmail } from "@/lib/email-verification";
 
 const SUPPLIER_COOKIE = "supplier_session";
 const ROLE_COOKIE = "user_role";
@@ -44,8 +45,15 @@ export async function supplierLoginAction(formData: FormData): Promise<SupplierL
   if (!supplier) {
     return { success: false, message: "Invalid email or password." };
   }
+  if (!supplier.emailVerifiedAt) {
+    return {
+      success: false,
+      message:
+        "Please verify your email address first. Check your inbox for the verification link (valid 24 hours), or use \"Resend verification email\".",
+    };
+  }
   if (!supplier.isActive) {
-    // 从未登录过的停用账号 = 待 Super Admin 审核；登录过的 = 被停用
+    // 邮箱已验证但账号未激活 = 待 Super Admin 审批；登录过的 = 被停用
     const pending = !supplier.lastLoginAt;
     return {
       success: false,
@@ -138,13 +146,17 @@ export async function supplierRegister(formData: FormData): Promise<SupplierRegi
 
   try {
     const supplier = await prisma.supplier.create({
-      // 新注册默认停用：须 Super Admin 在 Admin → Supplier Confirm 后才能登录
+      // 新注册：先验证邮箱（isActive 保持 false），验证通过后仍需 Super Admin 审批
       data: { supplierName, email, passwordHash, name: supplierName, isActive: false },
     });
 
+    const mail = await issueVerificationEmail(email, "supplier");
+
     return {
       success: true,
-      message: "Your account is pending super-admin approval. Login available once approved.",
+      message: mail.sent
+        ? "Registration successful! We sent a verification link to your email (valid 24 hours). After verifying, your application goes to super-admin approval."
+        : "Registration successful, but the verification email could not be sent. Please use \"Resend verification email\" to try again.",
       supplierId: supplier.supplierId,
     };
   } catch (err) {

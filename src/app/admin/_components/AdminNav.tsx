@@ -46,13 +46,14 @@ const NAV_ITEMS: NavItem[] = [
 
 export function AdminNav({
   onNavigate,
-  isSuperAdmin = false,
-}: { onNavigate?: () => void; isSuperAdmin?: boolean } = {}) {
+  allowedPaths,
+}: { onNavigate?: () => void; allowedPaths: string[] | null } = { allowedPaths: null }) {
   const pathname = usePathname();
-  // 普通 Admin 只保留 Price 页；Super Admin 拥有全部后台导航。
-  const items = isSuperAdmin
-    ? NAV_ITEMS
-    : NAV_ITEMS.filter((item) => item.href === "/admin/model-price");
+  // allowedPaths 为 null = Super Admin（全部）；Engineer = 价格表 + 产品表；其他管理者 = 仅价格表
+  const items =
+    allowedPaths === null
+      ? NAV_ITEMS
+      : NAV_ITEMS.filter((item) => allowedPaths.includes(item.href));
 
   return (
     <nav className="flex-1 overflow-y-auto py-1">

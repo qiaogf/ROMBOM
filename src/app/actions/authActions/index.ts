@@ -5,3 +5,4 @@ export * from "./shared";
 export * from "./customer";
 export * from "./unified";
 export * from "./session";
+export * from "./verification";

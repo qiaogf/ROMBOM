@@ -45,6 +45,8 @@ interface AuthModalProps {
   register: (input: AuthSubmitInput) => Promise<AuthSubmitResult>;
   /** 登录成功后的行为（关闭弹窗、按角色跳转由 wrapper 决定） */
   onLoginSuccess: (role?: AccountRole) => void;
+  /** 重发注册验证邮件（注册后 / 未验证邮箱登录失败时使用） */
+  resendVerification: (input: { email: string }) => Promise<{ success: boolean; message: string }>;
   onClose: () => void;
 }
 
@@ -69,6 +71,7 @@ export function AuthModal({
   login,
   register: registerAction,
   onLoginSuccess,
+  resendVerification,
   onClose,
 }: AuthModalProps) {
   const [view, setView] = useState<AuthView>(initialView);
@@ -80,11 +83,38 @@ export function AuthModal({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  // 刚注册 / 未验证邮箱登录失败时记住目标邮箱，用于「Resend verification email」
+  const [pendingEmail, setPendingEmail] = useState("");
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendNotice, setResendNotice] = useState("");
+  const [resendError, setResendError] = useState("");
 
   const switchView = (v: AuthView) => {
     setView(v);
     setError("");
     setNotice("");
+    setResendNotice("");
+    setResendError("");
+  };
+
+  const resend = async () => {
+    const target = (pendingEmail || email).trim();
+    if (!target) {
+      setResendError("Please enter your email address.");
+      return;
+    }
+    setResendBusy(true);
+    setResendNotice("");
+    setResendError("");
+    try {
+      const res = await resendVerification({ email: target });
+      if (res.success) setResendNotice(res.message);
+      else setResendError(res.message);
+    } catch {
+      setResendError("An unexpected error occurred. Please try again.");
+    } finally {
+      setResendBusy(false);
+    }
   };
 
   const submit = async (kind: "login" | "register") => {
@@ -108,16 +138,17 @@ export function AuthModal({
           onLoginSuccess(res.role);
         } else {
           setPassword("");
-          // 买家：注册后可直接登录；供应商/工程师：需 Super Admin 审批通过后登录（共用同一提示）
-          setNotice(
-            accountType === "buyer"
-              ? "Registration successful! Please log in with your new credentials."
-              : "Your account is pending super-admin approval. Login available once approved.",
-          );
+          // 三种身份注册后统一为「待邮箱验证」，提示语由 action 返回（含发信失败兜底）
+          setPendingEmail(email.trim());
+          setNotice(res.message);
           setView("login");
         }
       } else {
         setError(res.message);
+        // 未验证邮箱导致登录失败：直接给出重发入口
+        if (kind === "login" && res.message.toLowerCase().includes("verify your email")) {
+          setPendingEmail(email.trim());
+        }
       }
     } catch {
       setError("An unexpected error occurred. Please try again.");
@@ -127,6 +158,8 @@ export function AuthModal({
   };
 
   const id = (field: string) => `${idPrefix}-${field}`;
+  // 只有存在「待验证邮箱」时才展示重发入口（注册成功后 / 未验证邮箱登录失败后）
+  const showResend = !!pendingEmail;
 
   return (
     <ModalShell title={TITLES[view]} onClose={onClose}>
@@ -181,6 +214,28 @@ export function AuthModal({
 
           {error && <p className="mb-2 text-[13px] leading-5 text-rose-600" role="alert">{error}</p>}
           {notice && <p className="mb-2 text-[13px] leading-5 text-[#336633]" role="status">{notice}</p>}
+
+          {showResend && (
+            <div className="mb-2 rounded border border-amber-200 bg-amber-50 px-2 py-1.5">
+              <p className="text-[12px] leading-5 text-amber-800">
+                Didn&apos;t receive the verification email?
+              </p>
+              <button
+                type="button"
+                onClick={() => void resend()}
+                disabled={resendBusy}
+                className="text-[12px] font-semibold text-[#336633] hover:underline disabled:opacity-50"
+              >
+                {resendBusy ? "Sending..." : "Resend verification email"}
+              </button>
+              {resendNotice && (
+                <p className="mt-1 text-[12px] leading-5 text-[#336633]">{resendNotice}</p>
+              )}
+              {resendError && (
+                <p className="mt-1 text-[12px] leading-5 text-rose-600">{resendError}</p>
+              )}
+            </div>
+          )}
 
           <button type="button" onClick={() => void submit("login")} disabled={busy} className={primaryBtnClass}>
             {busy ? "Logging in..." : "Log In"}

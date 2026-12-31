@@ -38,20 +38,34 @@ export function isSuperAdminEmail(email: string | null | undefined): boolean {
 }
 
 /**
- * 普通 Admin 在 Admin Panel 中唯一可访问的页面：Price（/admin/model-price）。
+ * 非 Super Admin 的后台可见范围：
+ *   - Engineer（role=engineer）：价格表 + 产品表
+ *   - 其他管理者（role=admin）：仅价格表
  * Super Admin 拥有全部后台页面权限。
  */
 export const ADMIN_ONLY_PRICE_PATH = "/admin/model-price";
+export const ADMIN_PRODUCT_PATH = "/admin/import-price";
+
+/** 某后台账号可访问的路径前缀；null 表示全部（Super Admin） */
+export function adminAllowedPaths(
+  email: string | null | undefined,
+  role?: string | null,
+): string[] | null {
+  if (isSuperAdminEmail(email)) return null;
+  if (role === "engineer") return [ADMIN_ONLY_PRICE_PATH, ADMIN_PRODUCT_PATH];
+  return [ADMIN_ONLY_PRICE_PATH];
+}
 
 /** 判断某个 AdminUser 是否有权访问指定后台路径 */
 export function canAccessAdminPanelPath(
   email: string | null | undefined,
   pathname: string,
+  role?: string | null,
 ): boolean {
-  if (isSuperAdminEmail(email)) return true;
-  return (
-    pathname === ADMIN_ONLY_PRICE_PATH ||
-    pathname.startsWith(`${ADMIN_ONLY_PRICE_PATH}/`)
+  const allowed = adminAllowedPaths(email, role);
+  if (!allowed) return true;
+  return allowed.some(
+    (p) => pathname === p || pathname.startsWith(`${p}/`),
   );
 }
 
@@ -94,10 +108,7 @@ export async function adminLogin(email: string, password: string) {
     path: "/",
   });
 
-  await prisma.adminUser.update({
-    where: { adminId: admin.adminId },
-    data: { role: "admin" },
-  });
+  // 不再改写 role：engineer 角色决定后台可见范围（价格表 + 产品表）
 
   return { adminId: admin.adminId, email: admin.email, name: admin.name };
 }

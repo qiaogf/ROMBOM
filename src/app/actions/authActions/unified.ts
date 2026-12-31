@@ -67,8 +67,15 @@ export async function loginUnified(data: LoginData): Promise<UnifiedLoginResult>
           message: `Too many login attempts. Please try again in ${minutes} minute(s).`,
         };
       }
+      if (!customer.emailVerifiedAt) {
+        return {
+          success: false,
+          message:
+            "Please verify your email address first. Check your inbox for the verification link (valid 24 hours), or use \"Resend verification email\".",
+        };
+      }
       if (!customer.isActive) {
-        // 买家注册无需审批；停用仅代表账号被禁用
+        // 邮箱已验证但账号被停用
         return { success: false, message: "Account is not active. Please contact support." };
       }
       if (!verifyPassword(rawPassword, customer.passwordHash)) {
@@ -103,6 +110,13 @@ export async function loginUnified(data: LoginData): Promise<UnifiedLoginResult>
       if (!valid) {
         recordLoginAttempt(email, getClientIP(await headers()), false);
         return { success: false, message: "Invalid email or password" };
+      }
+      if (!supplier.emailVerifiedAt) {
+        return {
+          success: false,
+          message:
+            "Please verify your email address first. Check your inbox for the verification link (valid 24 hours), or use \"Resend verification email\".",
+        };
       }
       if (!supplier.isActive) {
         // 密码正确但未激活：从未登录 = 待审批；登录过 = 被停用
@@ -159,6 +173,13 @@ export async function loginUnified(data: LoginData): Promise<UnifiedLoginResult>
         recordLoginAttempt(email, getClientIP(await headers()), false);
         return { success: false, message: "Invalid email or password" };
       }
+      if (!admin.emailVerifiedAt) {
+        return {
+          success: false,
+          message:
+            "Please verify your email address first. Check your inbox for the verification link (valid 24 hours), or use \"Resend verification email\".",
+        };
+      }
       if (!admin.isActive) {
         return {
           success: false,
@@ -190,10 +211,7 @@ export async function loginUnified(data: LoginData): Promise<UnifiedLoginResult>
         maxAge: ROLE_SESSION_MAX_AGE,
         path: "/",
       });
-      await prisma.adminUser.update({
-        where: { adminId: admin.adminId },
-        data: { role: "admin" },
-      });
+      // 不再改写 role：engineer 角色决定后台可见范围（价格表 + 产品表）
       return {
         success: true,
         message: "Login successful",

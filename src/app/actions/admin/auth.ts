@@ -8,6 +8,7 @@ import {
   verifyPasswordLegacyCompatible,
   signSessionToken,
 } from "@/lib/security";
+import { issueVerificationEmail } from "@/lib/email-verification";
 
 const ADMIN_COOKIE = "admin_session";
 const ROLE_COOKIE = "user_role";
@@ -39,6 +40,14 @@ export async function adminLoginAction(formData: FormData): Promise<AdminLoginRe
   const admin = await prisma.adminUser.findUnique({ where: { email } });
   if (!admin) {
     return { success: false, message: "Invalid email or password." };
+  }
+  if (!admin.emailVerifiedAt) {
+    // 未验证邮箱：凭据可能正确，不计入失败尝试
+    return {
+      success: false,
+      message:
+        "Please verify your email address first. Check your inbox for the verification link (valid 24 hours), or use \"Resend verification email\".",
+    };
   }
   if (!admin.isActive) {
     // AdminUser 无 lastLoginAt，无法区分"待审"与"被停用"，统一提示
@@ -81,10 +90,7 @@ export async function adminLoginAction(formData: FormData): Promise<AdminLoginRe
     path: "/",
   });
 
-  await prisma.adminUser.update({
-    where: { adminId: admin.adminId },
-    data: { role: "admin" },
-  });
+  // 不再改写 role：engineer 角色决定后台可见范围（价格表 + 产品表）
 
   return {
     success: true,
@@ -132,14 +138,20 @@ export async function adminRegister(formData: FormData): Promise<{ success: bool
         email,
         passwordHash,
         name,
-        // 新注册默认停用：须 Super Admin 在 Admin → Admin Confirm 后才能登录
+        // 注册即「待邮箱验证」：isActive 保持 false，验证通过后仍需 Super Admin 审批
         isActive: false,
-        role: "admin",
+        // Engineer 身份：登录后仅可访问后台价格表与产品表
+        role: "engineer",
       },
     });
+
+    const mail = await issueVerificationEmail(email, "engineer");
+
     return {
       success: true,
-      message: "Your account is pending super-admin approval. Login available once approved.",
+      message: mail.sent
+        ? "Registration successful! We sent a verification link to your email (valid 24 hours). After verifying, your application goes to super-admin approval."
+        : "Registration successful, but the verification email could not be sent. Please use \"Resend verification email\" to try again.",
       adminId: admin.adminId,
     };
   } catch (err) {

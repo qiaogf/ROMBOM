@@ -5,7 +5,7 @@ import { LogOut } from "lucide-react";
 import {
   getAdminSession,
   clearAdminSession,
-  isSuperAdminEmail,
+  adminAllowedPaths,
   canAccessAdminPanelPath,
   ADMIN_ONLY_PRICE_PATH,
 } from "@/lib/auth-admin";
@@ -31,16 +31,16 @@ export default async function AdminLayout({
     redirect("/auth/admin-login");
   }
 
-  // 普通 Admin 仅可访问 Price 页；其余后台页面统一拉回 Price（Super Admin 不受限）。
+  // 普通 Admin 仅可访问 Price 页；Engineer 可访问 Price + Product；Super Admin 不受限。
   const currentPath = (await headers()).get("x-admin-pathname") ?? "";
-  if (!canAccessAdminPanelPath(session.email, currentPath)) {
+  if (!canAccessAdminPanelPath(session.email, currentPath, session.role)) {
     redirect(ADMIN_ONLY_PRICE_PATH);
   }
 
   return (
     <div className="h-screen supports-[height:100dvh]:h-dvh flex bg-slate-50 text-slate-900 overflow-hidden">
       {/* Sidebar（移动端抽屉式收放，桌面端固定）；账号类导航仅 Super Admin 可见 */}
-      <AdminSidebar isSuperAdmin={isSuperAdminEmail(session.email)} />
+      <AdminSidebar allowedPaths={adminAllowedPaths(session.email, session.role)} />
 
       {/* Main content */}
       <div className="flex-1 min-w-0 flex flex-col">

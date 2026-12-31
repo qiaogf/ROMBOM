@@ -55,8 +55,11 @@ model AdminUser {
   name         String?
   staffNo      String?
   phone        String?
+  // admin = 后台管理者（仅价格表）/ engineer = 工程师（价格表 + 产品表）
   role         String         @default("admin")
   isActive     Boolean        @default(true)
+  // 注册后须先完成邮箱验证（一次性链接 24h）才进入待审批；验证前无法登录
+  emailVerifiedAt DateTime?
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
   importBatches   ImportBatch[] @relation("AdminImportBatches")
@@ -65,7 +68,8 @@ model AdminUser {
   @@index([email])
 }
 
-/// 会员审核状态：新注册为 pending，需超级管理员在 /admin/customer 审批通过后才是会员
+/// 会员审核状态：新注册为 pending。
+/// Buyer 邮箱验证通过后自动 approved；存量客户已全部回填为 approved。
 /// （会员才可查看型号弹窗中的图片与视频；非会员只看文字）
 enum MembershipStatus {
   pending
@@ -95,6 +99,8 @@ model Customer {
   isActive     Boolean          @default(true)
   // 默认 approved：存量客户迁移后自动视为会员；新注册显式写 pending 等待审批
   membershipStatus MembershipStatus @default(approved)
+  // 注册后须先完成邮箱验证（一次性链接 24h）；验证通过即自动激活为会员
+  emailVerifiedAt DateTime?
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
   cart         Cart[]
@@ -123,6 +129,8 @@ model Supplier {
   taxId          String?
   bankInfo       String?
   isActive       Boolean         @default(true)
+  // 注册后须先完成邮箱验证（一次性链接 24h）才进入待审批；验证前无法登录
+  emailVerifiedAt DateTime?
   sortOrder      Int             @default(0)
   priorityWeight   Int           @default(0)   // priority weight: lower value = higher priority (picked when prices equal)
   qualificationLevel Int         @default(0)   // qualification level 0-5: 0 = un-reviewed, no PO assigned; higher = higher priority
@@ -227,6 +235,30 @@ model Session {
   customer     Customer @relation(fields: [customerId], references: [customerId], onDelete: Cascade)
 
   @@index([customerId])
+  @@index([expiresAt])
+}
+
+/// 注册身份（与后台三张账号表对应）：buyer→Customer / supplier→Supplier / engineer→AdminUser(role=engineer)
+enum SignupRole {
+  buyer
+  supplier
+  engineer
+}
+
+/// 注册邮箱验证令牌 — 一次性链接，24 小时过期。
+/// 只存 tokenHash（SHA-256），明文仅出现在邮件链接里，库泄露也无法直接使用。
+model EmailVerificationToken {
+  tokenId    String     @id @default(cuid())
+  tokenHash  String     @unique
+  email      String
+  role       SignupRole
+  expiresAt  DateTime
+  usedAt     DateTime?
+  // 上次发信时间：用于重发冷却（60s），避免被当作发信工具
+  lastSentAt DateTime   @default(now())
+  createdAt  DateTime   @default(now())
+
+  @@index([email])
   @@index([expiresAt])
 }
 

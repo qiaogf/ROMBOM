@@ -6,6 +6,7 @@
  */
 import { AuthModal, type AccountRole, type AuthView, type AuthSubmitResult } from "./AuthModal";
 import { loginUnified, registerUnified } from "@/app/actions/authActions";
+import { resendVerificationEmailAction } from "@/app/actions/authActions/verification";
 
 interface LoginModalProps {
   onClose: () => void;
@@ -31,6 +32,7 @@ export function LoginModal({ onClose, onLoggedIn, initialView }: LoginModalProps
         })
       }
       onLoginSuccess={onLoggedIn}
+      resendVerification={async (input) => resendVerificationEmailAction(input)}
       onClose={onClose}
     />
   );

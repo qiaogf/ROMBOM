@@ -17,6 +17,7 @@ import {
   sanitizeEmail,
 } from "@/lib/security";
 import type { AuthResult, RegisterData, LoginData } from "./shared";
+import { issueVerificationEmail } from "@/lib/email-verification";
 
 export async function register(data: RegisterData): Promise<AuthResult> {
   try {
@@ -67,17 +68,22 @@ export async function register(data: RegisterData): Promise<AuthResult> {
         country,
         currency: "USD",
         phone,
-        // 注册即可登录浏览，但需超级管理员审批通过后才成为会员（可见弹窗图片/视频）
-        isActive: true,
+        // 注册后处于「待邮箱验证」：验证前不可登录。
+        // 验证通过后自动激活并直接获得买家会员权限（无需管理员审批）。
+        isActive: false,
         membershipStatus: "pending",
       },
     });
 
-    // 注册成功后不自动登录，用户可直接使用新凭据登录
+    // 一次性验证链接（24h 有效，仅可用一次）；SMTP 异常不影响建号，可由用户重发
+    const mail = await issueVerificationEmail(email, "buyer");
+
+    // 注册成功后不自动登录
     return {
       success: true,
-      message:
-        "Registration successful! You can log in now. Membership (product popup images & videos) unlocks after admin approval.",
+      message: mail.sent
+        ? "Registration successful! We sent a verification link to your email (valid 24 hours). Verify it to activate your buyer membership."
+        : "Registration successful, but the verification email could not be sent. Please use \"Resend verification email\" to try again.",
       userId: customer.customerId,
     };
   } catch (error) {
@@ -119,8 +125,17 @@ export async function login(data: LoginData): Promise<AuthResult> {
       return { success: false, message: "Invalid email or password" };
     }
 
+    if (!customer.emailVerifiedAt) {
+      // 未验证邮箱：不计入失败尝试（凭据本身可能是对的）
+      return {
+        success: false,
+        message:
+          "Please verify your email address first. Check your inbox for the verification link (valid 24 hours), or use \"Resend verification email\".",
+      };
+    }
+
     if (!customer.isActive) {
-      // 买家注册无需审批；停用仅代表账号被禁用
+      // 邮箱已验证但账号被停用
       return { success: false, message: "Account is not active. Please contact support." };
     }
 
