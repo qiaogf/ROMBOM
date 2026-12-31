@@ -12,7 +12,9 @@ import {
   resolvePopupFields,
   isBaseQuoteRow,
   filterPricedRows,
+  applyPopupMediaAccess,
 } from "@/lib/db/products/shared";
+import { isMember } from "@/lib/auth";
 import { ProductPriceTable } from "@/components/ProductPriceTable";
 import type { SeriesGroup, Product } from "@/lib/db-service";
 
@@ -373,6 +375,9 @@ export default async function SeriesDetailPage({ params, searchParams }: PagePro
   if (!data) notFound();
   const { displaySeriesName, displaySeriesDesc, products: mappedProducts } = data;
 
+  // 弹窗图片/视频仅会员可见：非会员只保留弹窗文字（缓存数据不被修改，这里做浅拷贝）
+  const canViewPopupMedia = await isMember();
+
   // 转换为 SeriesGroup 格式
   const seriesGroups: SeriesGroup[] = [{
     seriesName: displaySeriesName,
@@ -380,6 +385,7 @@ export default async function SeriesDetailPage({ params, searchParams }: PagePro
     seriesDesc: displaySeriesDesc,
     products: mappedProducts,
   }];
+  const visibleSeriesGroups = applyPopupMediaAccess(seriesGroups, canViewPopupMedia);
 
   // ProductGroup：本系列全部型号 Offer（型号搜索承接）
   const seriesJsonLd = buildSeriesJsonLd({
@@ -417,7 +423,7 @@ export default async function SeriesDetailPage({ params, searchParams }: PagePro
 
         {/* 型号价格表：focus 命中时滚动并高亮该型号行（找不到则正常展示） */}
         <ProductPriceTable
-          seriesGroups={seriesGroups}
+          seriesGroups={visibleSeriesGroups}
           showSeriesHeader={false}
           focusModel={focusModel}
         />

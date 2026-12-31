@@ -122,6 +122,27 @@ export function resolvePopupFields(rows: ComparisonRowShape[]): {
 }
 
 /**
+ * 弹窗图片/视频访问控制：非会员（含未登录、待审核）只保留弹窗文字。
+ * 在页面层对查询结果做浅拷贝后置空，避免污染 unstable_cache 缓存对象。
+ */
+export function applyPopupMediaAccess(
+  groups: SeriesGroup[],
+  allowMedia: boolean
+): SeriesGroup[] {
+  if (allowMedia) return groups;
+  return groups.map((group) => ({
+    ...group,
+    products: group.products.map((product) => ({
+      ...product,
+      // 标记原本有媒体内容，前台展示"仅会员可见"提示（否则弹窗直接消失）
+      popupMediaLocked: Boolean(product.popupImage || product.popupVideo),
+      popupImage: null,
+      popupVideo: null,
+    })),
+  }));
+}
+
+/**
  * 纯内存分组：将一个 (categoryId, brandId) 组合的查询结果合并为系列分组。
  * 无 DB 访问，供单组合版与多品牌批量版共用。
  *
@@ -309,7 +330,8 @@ export async function getSeriesGroupsForCategoryBrand(
     ];
   }
 
-  return buildSeriesGroups(effectiveSeriesRows, productInfoRows, await isPriceCompareEnabled());
+  const compareEnabled = await isPriceCompareEnabled();
+  return buildSeriesGroups(effectiveSeriesRows, productInfoRows, compareEnabled);
 }
 
 /**

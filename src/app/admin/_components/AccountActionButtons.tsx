@@ -13,6 +13,7 @@ import {
   confirmCustomer,
   rejectCustomer,
   deleteCustomer,
+  approveCustomerMembership,
   confirmSupplier,
   rejectSupplier,
   deleteSupplier,
@@ -22,7 +23,7 @@ import {
 } from "@/app/actions/adminActions";
 
 type Entity = "customer" | "supplier" | "admin";
-type Action = "confirm" | "reject" | "delete";
+type Action = "confirm" | "reject" | "delete" | "approve";
 
 interface AccountActionButtonsProps {
   entity: Entity;
@@ -31,6 +32,8 @@ interface AccountActionButtonsProps {
   isActive: boolean;
   /** 是否显示 Reject（停用）按钮，默认显示；Customer 列表只保留 Confirm / Delete */
   showReject?: boolean;
+  /** 客户会员状态：pending 时显示 Approve（审批通过后可看弹窗图片/视频） */
+  membership?: "pending" | "approved";
 }
 
 const ID_FIELD: Record<Entity, string> = {
@@ -39,7 +42,7 @@ const ID_FIELD: Record<Entity, string> = {
   admin: "adminId",
 };
 
-export function AccountActionButtons({ entity, id, label, isActive, showReject = true }: AccountActionButtonsProps) {
+export function AccountActionButtons({ entity, id, label, isActive, showReject = true, membership }: AccountActionButtonsProps) {
   const [pending, startTransition] = useTransition();
   const [active, setActive] = useState<Action | null>(null);
   const [error, setError] = useState("");
@@ -55,7 +58,11 @@ export function AccountActionButtons({ entity, id, label, isActive, showReject =
         supplier: { confirm: confirmSupplier, reject: rejectSupplier, delete: deleteSupplier },
         admin: { confirm: confirmAdmin, reject: rejectAdmin, delete: deleteAdmin },
       } as const;
-      const res = await actions[entity][action](fd);
+      // 会员审批仅客户有
+      const res =
+        action === "approve"
+          ? await approveCustomerMembership(fd)
+          : await actions[entity][action](fd);
       if (res.success) {
         setActive(null);
         router.refresh();
@@ -69,16 +76,19 @@ export function AccountActionButtons({ entity, id, label, isActive, showReject =
   if (active) {
     const verb =
       active === "confirm" ? "Activate" :
-      active === "reject" ? "Deactivate" : "Delete";
+      active === "reject" ? "Deactivate" :
+      active === "approve" ? "Approve as member" : "Delete";
     const tone =
       active === "confirm" ? "bg-emerald-600 hover:bg-emerald-700" :
       active === "reject" ? "bg-slate-600 hover:bg-slate-700" :
+      active === "approve" ? "bg-emerald-600 hover:bg-emerald-700" :
       "bg-rose-600 hover:bg-rose-700";
     const note =
       active === "confirm" ? "The account will be able to log in." :
       active === "reject" ? "The account will be blocked from logging in." :
+      active === "approve" ? "Popup images & videos will be unlocked for this customer." :
       "This account and related data will be permanently removed.";
-    const Icon = active === "confirm" ? Check : active === "reject" ? X : Trash2;
+    const Icon = active === "confirm" || active === "approve" ? Check : active === "reject" ? X : Trash2;
 
     return (
       <div className="flex flex-wrap items-center gap-1">
@@ -108,6 +118,18 @@ export function AccountActionButtons({ entity, id, label, isActive, showReject =
 
   return (
     <div className="flex items-center gap-1">
+      {entity === "customer" && membership === "pending" && (
+        <button
+          type="button"
+          onClick={() => setActive("approve")}
+          disabled={pending}
+          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] font-medium text-white bg-emerald-600 hover:bg-emerald-700 rounded transition-colors disabled:opacity-50"
+          title="Approve member — unlock popup images & videos"
+        >
+          <Check className="w-3 h-3" />
+          <span>Approve</span>
+        </button>
+      )}
       <button
         type="button"
         onClick={() => setActive("confirm")}

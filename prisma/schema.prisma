@@ -65,6 +65,13 @@ model AdminUser {
   @@index([email])
 }
 
+/// 会员审核状态：新注册为 pending，需超级管理员在 /admin/customer 审批通过后才是会员
+/// （会员才可查看型号弹窗中的图片与视频；非会员只看文字）
+enum MembershipStatus {
+  pending
+  approved
+}
+
 /// Customer — frontend shopping
 model Customer {
   customerId   String           @id @default(cuid())
@@ -86,6 +93,8 @@ model Customer {
   level        Int              @default(0)   // customer rating 0-5: higher number = higher level
   lastLoginAt  DateTime?
   isActive     Boolean          @default(true)
+  // 默认 approved：存量客户迁移后自动视为会员；新注册显式写 pending 等待审批
+  membershipStatus MembershipStatus @default(approved)
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
   cart         Cart[]

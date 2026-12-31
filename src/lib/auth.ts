@@ -103,6 +103,7 @@ export const getSession = cache(async (): Promise<Session> => {
           lastName: true,
           country: true,
           isActive: true,
+          membershipStatus: true,
         },
       },
     },
@@ -137,6 +138,7 @@ export const getSession = cache(async (): Promise<Session> => {
       lastName: session.customer.lastName,
       country: session.customer.country,
       isActive: session.customer.isActive,
+      membershipStatus: session.customer.membershipStatus,
     },
     isAuthenticated: true,
   };
@@ -171,6 +173,12 @@ export function isAuthenticated(): Promise<boolean> {
   return getSession().then((session) => session.isAuthenticated);
 }
 
+/** 是否会员（超级管理员审批通过的注册用户）：型号弹窗的图片/视频仅会员可见 */
+export async function isMember(): Promise<boolean> {
+  const session = await getSession();
+  return session.isAuthenticated && session.user?.membershipStatus === "approved";
+}
+
 export function sanitizeInput(input: string, maxLength: number): string {
   let sanitized = input.replace(/[<>]/g, "");
   sanitized = sanitized.replace(/javascript:/gi, "");
@@ -193,6 +201,7 @@ interface SessionUser {
   lastName: string | null;
   country: string | null;
   isActive: boolean;
+  membershipStatus: "pending" | "approved";
 }
 
 export interface Session {

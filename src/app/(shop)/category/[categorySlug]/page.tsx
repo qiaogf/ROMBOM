@@ -11,6 +11,8 @@ import {
   displayCategoryName,
 } from "@/lib/db/products/queries";
 import { ProductPriceTable } from "@/components/ProductPriceTable";
+import { applyPopupMediaAccess } from "@/lib/db/products/shared";
+import { isMember } from "@/lib/auth";
 import { hasCartableModel } from "@/lib/cart-display";
 
 const siteUrl = "https://mrobom.com";
@@ -51,14 +53,24 @@ export default async function CategoryPage({ params }: PageProps) {
 
   const flatMode = isFlatCategory(category.name, categorySlug);
 
+  // 弹窗图片/视频仅会员可见：非会员只保留弹窗文字
+  const canViewPopupMedia = await isMember();
+
   // === 两条路径 ===
   let flatSeriesGroups: Awaited<ReturnType<typeof getFlatPriceTableGroupsByCategorySlug>> | null = null;
   let standardGroups: Awaited<ReturnType<typeof getBrandProductsGroupsByCategorySlug>> | null = null;
 
   if (flatMode) {
-    flatSeriesGroups = await getFlatPriceTableGroupsByCategorySlug(categorySlug);
+    const raw = await getFlatPriceTableGroupsByCategorySlug(categorySlug);
+    flatSeriesGroups = applyPopupMediaAccess(raw, canViewPopupMedia);
   } else {
-    standardGroups = await getBrandProductsGroupsByCategorySlug(categorySlug);
+    const raw = await getBrandProductsGroupsByCategorySlug(categorySlug);
+    standardGroups = canViewPopupMedia
+      ? raw
+      : raw.map((group) => ({
+          ...group,
+          seriesGroups: applyPopupMediaAccess(group.seriesGroups, false),
+        }));
   }
 
   // SEO structured data

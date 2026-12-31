@@ -130,11 +130,38 @@ export async function confirmCustomer(formData: FormData): Promise<{ success: bo
   const customerId = (formData.get("customerId") as string)?.trim();
   if (!customerId) return { success: false, message: "Customer ID is required." };
   try {
-    await prisma.customer.update({ where: { customerId }, data: { isActive: true } });
-    return { success: true, message: "Customer activated." };
+    // 启用即视为审批通过：会员可查看型号弹窗图片/视频
+    await prisma.customer.update({
+      where: { customerId },
+      data: { isActive: true, membershipStatus: "approved" },
+    });
+    return { success: true, message: "Customer activated and approved as member." };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown error";
     return { success: false, message: `Failed to activate customer: ${msg}` };
+  }
+}
+
+/**
+ * 客户会员审批：仅把 membershipStatus 置为 approved（账号本来就可登录）。
+ * 审批通过后客户可查看型号弹窗中的图片与视频。
+ */
+export async function approveCustomerMembership(
+  formData: FormData
+): Promise<{ success: boolean; message: string }> {
+  const denied = await denyNonSuperAdmin();
+  if (denied) return { success: false, message: denied };
+  const customerId = (formData.get("customerId") as string)?.trim();
+  if (!customerId) return { success: false, message: "Customer ID is required." };
+  try {
+    await prisma.customer.update({
+      where: { customerId },
+      data: { membershipStatus: "approved" },
+    });
+    return { success: true, message: "Customer approved as member." };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error";
+    return { success: false, message: `Failed to approve customer: ${msg}` };
   }
 }
 

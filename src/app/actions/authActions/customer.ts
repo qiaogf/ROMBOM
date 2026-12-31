@@ -67,15 +67,17 @@ export async function register(data: RegisterData): Promise<AuthResult> {
         country,
         currency: "USD",
         phone,
-        // 买家注册无需审批：注册后立即生效，可直接登录
+        // 注册即可登录浏览，但需超级管理员审批通过后才成为会员（可见弹窗图片/视频）
         isActive: true,
+        membershipStatus: "pending",
       },
     });
 
     // 注册成功后不自动登录，用户可直接使用新凭据登录
     return {
       success: true,
-      message: "Registration successful! Please log in with your new credentials.",
+      message:
+        "Registration successful! You can log in now. Membership (product popup images & videos) unlocks after admin approval.",
       userId: customer.customerId,
     };
   } catch (error) {

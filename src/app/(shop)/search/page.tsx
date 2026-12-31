@@ -1,5 +1,7 @@
 import { searchProductsByModelOrSeries } from "@/lib/db-service";
 import { ProductPriceTable } from "@/components/ProductPriceTable";
+import { applyPopupMediaAccess } from "@/lib/db/products/shared";
+import { isMember } from "@/lib/auth";
 
 const siteUrl = "https://mrobom.com";
 
@@ -14,7 +16,10 @@ export default async function SearchPage({
   searchParams: Promise<{ q?: string }>;
 }) {
   const q = (await searchParams).q || "";
-  const seriesGroups = q ? await searchProductsByModelOrSeries(q) : [];
+  // 弹窗图片/视频仅会员可见：非会员只保留弹窗文字
+  const canViewPopupMedia = await isMember();
+  const rawGroups = q ? await searchProductsByModelOrSeries(q) : [];
+  const seriesGroups = applyPopupMediaAccess(rawGroups, canViewPopupMedia);
   const totalProducts = seriesGroups.reduce((sum, g) => sum + g.products.length, 0);
 
   // 搜索结果页结构化数据：面包屑 + CollectionPage（含结果数量）

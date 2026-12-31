@@ -43,6 +43,8 @@ export interface Product {
   popupImage?: string | null;
   /** 弹窗视频链接 */
   popupVideo?: string | null;
+  /** 非会员：原本有图片/视频但已被隐藏，前台展示"仅会员可见"提示 */
+  popupMediaLocked?: boolean;
 }
 
 export interface SeriesGroup {

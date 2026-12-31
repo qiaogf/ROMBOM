@@ -87,6 +87,7 @@ export default async function CustomerListPage({
                     <tr>
                       <th className="px-1.5 py-1 text-left whitespace-nowrap">Buyer ID</th>
                       <th className="px-1.5 py-1 text-left">Email</th>
+                      <th className="px-1.5 py-1 text-left whitespace-nowrap">Member</th>
                       <th className="px-1.5 py-1 text-left whitespace-nowrap">Active</th>
                       <th className="px-1.5 py-1 text-left whitespace-nowrap">Act</th>
                       <th className="px-1.5 py-1"></th>
@@ -95,7 +96,7 @@ export default async function CustomerListPage({
                   <tbody className="divide-y divide-slate-100">
                     {customers.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="px-3 py-6 text-center text-slate-400">
+                        <td colSpan={6} className="px-3 py-6 text-center text-slate-400">
                           No customers found
                         </td>
                       </tr>
@@ -124,6 +125,17 @@ export default async function CustomerListPage({
                             <td className="px-1.5 py-1">
                               <span
                                 className={`inline-flex items-center px-1.5 py-0.5 text-[10px] rounded ${
+                                  c.membershipStatus === "approved"
+                                    ? "bg-blue-50 text-blue-700"
+                                    : "bg-amber-50 text-amber-700"
+                                }`}
+                              >
+                                {c.membershipStatus === "approved" ? "Member" : "Pending"}
+                              </span>
+                            </td>
+                            <td className="px-1.5 py-1">
+                              <span
+                                className={`inline-flex items-center px-1.5 py-0.5 text-[10px] rounded ${
                                   c.isActive
                                     ? "bg-emerald-50 text-emerald-700"
                                     : "bg-slate-100 text-slate-500"
@@ -138,6 +150,7 @@ export default async function CustomerListPage({
                                 id={c.customerId}
                                 label={c.email}
                                 isActive={c.isActive}
+                                membership={c.membershipStatus}
                               />
                             </td>
                             <td className="px-1.5 py-1"></td>

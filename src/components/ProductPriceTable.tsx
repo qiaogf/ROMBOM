@@ -31,7 +31,7 @@ function Highlight({ text, query }: { text: string; query?: string }) {
 
 /** 是否有弹窗内容：弹窗文字/图片/视频全空 → 型号保持普通文字，不可点击 */
 function hasPopup(p: Product): boolean {
-  return Boolean(p.popupText || p.popupImage || p.popupVideo);
+  return Boolean(p.popupText || p.popupImage || p.popupVideo || p.popupMediaLocked);
 }
 
 /** 视频链接是否为可直接播放的视频文件（其余按外链跳转处理） */
@@ -359,6 +359,12 @@ export function ProductPriceTable({ seriesGroups, searchQuery, showSeriesHeader 
                 {popupProduct.popupText ? (
                   <p className="whitespace-pre-line text-[13px] leading-relaxed text-slate-700">
                     {popupProduct.popupText}
+                  </p>
+                ) : null}
+                {popupProduct.popupMediaLocked ? (
+                  <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-2 text-[12px] leading-relaxed text-amber-800">
+                    Images &amp; videos are available to members only. They unlock once your
+                    membership is approved.
                   </p>
                 ) : null}
                 {popupProduct.popupImage ? (
