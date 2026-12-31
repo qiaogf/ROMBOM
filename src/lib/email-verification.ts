@@ -309,3 +309,95 @@ export async function verifyRegistrationToken(rawToken: string): Promise<VerifyR
     message: successMessage(record.role),
   };
 }
+
+export interface RegistrationCleanupResult {
+  cutoff: string;
+  expiredTokens: number;
+  deletedCustomers: number;
+  deletedSuppliers: number;
+  deletedAdmins: number;
+}
+
+/**
+ * 兜底清理：超过 24 小时仍未完成邮箱验证的注册申请自动失效。
+ *
+ * 只删「无任何业务数据」的账号：名下已有订单 / 品牌 / 报价 / 导入批次的记录会被跳过
+ * （既满足外键 RESTRICT，也避免误删历史数据）。
+ * 由 /api/cron/price-compare（每日定时）与 /api/cron/cleanup-registrations（手动）调用。
+ */
+export async function cleanupStaleRegistrations(): Promise<RegistrationCleanupResult> {
+  const now = new Date();
+  const cutoff = new Date(now.getTime() - VERIFICATION_TTL_MS);
+
+  // 1. 过期的验证令牌
+  const expiredTokens = await prisma.emailVerificationToken.deleteMany({
+    where: { expiresAt: { lt: now } },
+  });
+
+  // 2. 未验证的买家（无订单才删；Cart / Session 级联删除）
+  const customers = await prisma.customer.findMany({
+    where: {
+      emailVerifiedAt: null,
+      createdAt: { lt: cutoff },
+      salesOrders: { none: {} },
+    },
+    select: { customerId: true },
+  });
+  const customerIds = customers.map((c) => c.customerId);
+  const deletedCustomers = customerIds.length
+    ? (
+        await prisma.customer.deleteMany({
+          where: { customerId: { in: customerIds } },
+        })
+      ).count
+    : 0;
+
+  // 3. 未验证的供应商（名下无品牌 / 报价 / 型号 / 订单 / 批次才删）
+  const suppliers = await prisma.supplier.findMany({
+    where: {
+      emailVerifiedAt: null,
+      createdAt: { lt: cutoff },
+      brands: { none: {} },
+      supplierQuotes: { none: {} },
+      modelPrices: { none: {} },
+      importBatches: { none: {} },
+      purchaseOrders: { none: {} },
+    },
+    select: { supplierId: true },
+  });
+  const supplierIds = suppliers.map((s) => s.supplierId);
+  const deletedSuppliers = supplierIds.length
+    ? (
+        await prisma.supplier.deleteMany({
+          where: { supplierId: { in: supplierIds } },
+        })
+      ).count
+    : 0;
+
+  // 4. 未验证的工程师 / 管理者（无导入批次才删）
+  const admins = await prisma.adminUser.findMany({
+    where: {
+      emailVerifiedAt: null,
+      createdAt: { lt: cutoff },
+      importBatches: { none: {} },
+      approvedBatches: { none: {} },
+    },
+    select: { adminId: true },
+  });
+  const adminIds = admins.map((a) => a.adminId);
+  const deletedAdmins = adminIds.length
+    ? (
+        await prisma.adminUser.deleteMany({
+          where: { adminId: { in: adminIds } },
+        })
+      ).count
+    : 0;
+
+  return {
+    cutoff: cutoff.toISOString(),
+    expiredTokens: expiredTokens.count,
+    deletedCustomers,
+    deletedSuppliers,
+    deletedAdmins,
+  };
+}
