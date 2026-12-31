@@ -1,6 +1,13 @@
 name: Deploy to production
 
 # 触发方式：push 到 main，或在 GitHub 页面 Actions → Deploy to production → Run workflow
+#
+# 架构（2026-12-31 调整）：
+#   build  — 在 GitHub 托管 runner 上构建镜像并推送到 GHCR（4 核，构建约 5-8 分钟）
+#   deploy — 服务器只做 docker compose pull + up，不再在 1 核 VPS 上跑 next build
+# 背景：源站曾因在 VPS 上 docker compose build --no-cache 长时间占满 CPU，
+#       被 Vultr 判定影响同宿主机其他实例并强制断电，故构建必须离开源站。
+
 on:
   push:
     branches: [main]
@@ -10,33 +17,70 @@ concurrency:
   group: production-deploy
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  packages: write
+
 jobs:
-  deploy:
+  build:
+    name: Build image (GitHub runner)
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
 
-      # 任何 push 都触发部署：deploy.yml 自身的修复（如上传前清空旧源码）
-      # 也需要通过一次 push 验证生效，因此不再跳过 .github-only 变更。
-      - name: Detect deployable changes
-        id: changes
+      # 预渲染 313 个商品页需要连 Neon，缺 secret 直接失败（避免部署出坏镜像）
+      - name: Validate build secrets
         run: |
-          set -e
-          if git rev-parse HEAD^ >/dev/null 2>&1; then
-            CHANGED=$(git diff --name-only HEAD^ HEAD)
-          else
-            CHANGED=""
+          if [ -z "${{ secrets.DATABASE_URL }}" ]; then
+            echo "::error title=缺少 secret::请在仓库 Settings → Secrets 添加 DATABASE_URL（Neon 直连串，sslmode=require）"
+            exit 1
           fi
-          echo "changed files:"; echo "$CHANGED"
-          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - name: Set image name
+        run: |
+          IMAGE="ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')/app"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          echo "使用镜像：$IMAGE"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+          build-args: |
+            DATABASE_URL=${{ secrets.DATABASE_URL }}
+            NEXT_PUBLIC_APP_URL=${{ secrets.NEXT_PUBLIC_APP_URL || 'https://mrobom.com' }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+
+  deploy:
+    name: Deploy (pull on server)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout (compose / Caddyfile)
+        uses: actions/checkout@v4
 
       # ---------- 认证方式：优先密码，其次密钥 ----------
       - name: Prepare SSH auth
-        if: steps.changes.outputs.skip != 'true'
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
@@ -61,22 +105,25 @@ jobs:
             exit 1
           fi
 
-      # ---------- 统一执行入口 ----------
-      - name: Upload source and rebuild on server
-        if: steps.changes.outputs.skip != 'true'
+      - name: Pull image and restart containers
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          IMAGE_TAG: ${{ github.sha }}
+          IMAGE_NAME: ghcr.io/${{ github.repository }}/app
         run: |
           set -uo pipefail
           HOST="${DEPLOY_HOST:?DEPLOY_HOST missing}"
           USER="${DEPLOY_USER:-root}"
           APP_DIR="${DEPLOY_PATH:-/app}"
+          IMAGE="$(echo "$IMAGE_NAME" | tr '[:upper:]' '[:lower:]')"
           LOG="/tmp/deploy.log"
           : > "$LOG"
 
-          run_remote() {
+          remote() {
             if [ "${SSH_AUTH}" = "password" ]; then
               sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=20 \
                 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 "$USER@$HOST" "$@"
@@ -85,7 +132,15 @@ jobs:
                 -o ServerAliveInterval=15 -o ServerAliveCountMax=8 "$USER@$HOST" "$@"
             fi
           }
-
+          remote_stdin() {
+            if [ "${SSH_AUTH}" = "password" ]; then
+              sshpass -p "$DEPLOY_PASSWORD" ssh -o StrictHostKeyChecking=no -o ConnectTimeout=20 \
+                -o ServerAliveInterval=15 -o ServerAliveCountMax=8 "$USER@$HOST" "$@"
+            else
+              ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=no -o ConnectTimeout=20 \
+                -o ServerAliveInterval=15 -o ServerAliveCountMax=8 "$USER@$HOST" "$@"
+            fi
+          }
           fail() {
             echo "===== 部署失败，日志尾部 ====="
             tail -n 80 "$LOG" || true
@@ -94,73 +149,35 @@ jobs:
             exit 1
           }
 
-          echo "===== 0) 连通性与环境自检 ====="
-          run_remote "echo CONNECTED \$(hostname); docker --version; docker compose version; df -h / | tail -1; free -m | head -2" 2>&1 | tee -a "$LOG" || fail
+          echo "===== 0) 连通性与资源自检 ====="
+          remote "echo CONNECTED \$(hostname); docker --version; docker compose version; df -h / | tail -1; free -m | head -2; uptime" 2>&1 | tee -a "$LOG" || fail
 
-          echo "===== 1) 上传源码（不动 .env / certs / order-files / .git / node_modules / .next）====="
-          # 关键：tar xzf 不会删除目标目录里已不存在于包中的旧文件。
-          # 源码级重构（如把 delete.ts 拆成 delete/ 目录）会在服务器上同时残留新旧两份，
-          # 模块解析会优先命中旧 delete.ts 而非 delete/index.ts，导致
-          # "Export xxx doesn't exist in target module"。因此解压前先清空白名单以外的源码目录。
-          run_remote "[ -n '$APP_DIR' ] && [ -d '$APP_DIR' ] && cd '$APP_DIR' && find . -maxdepth 1 -mindepth 1 \
-            ! -name '.env*' ! -name 'certs' ! -name 'order-files' ! -name '.git' \
-            ! -name 'node_modules' ! -name '.next' ! -name 'backups' ! -name 'exports' \
-            ! -name 'uploads' \
-            -exec rm -rf {} +" 2>&1 | tee -a "$LOG" || fail
-          tar --exclude='./node_modules' \
-              --exclude='./.next' \
-              --exclude='./.git' \
-              --exclude='./order-files' \
-              --exclude='./uploads' \
-              --exclude='./certs' \
-              --exclude='./.env' \
-              --exclude='./.env.*' \
-              --exclude='./.trae' \
-              --exclude='./.vscode' \
-              --exclude='./backups' \
-              --exclude='./exports' \
-              --exclude='*~root*' \
-              --exclude='*.log' \
-              -czf - . | run_remote "mkdir -p '$APP_DIR' && tar xzf - -C '$APP_DIR'" 2>&1 | tee -a "$LOG" || fail
+          echo "===== 1) 上传编排文件（仅 docker-compose.yml + Caddyfile）====="
+          tar -czf - docker-compose.yml Caddyfile | remote "mkdir -p '$APP_DIR' && tar xzf - -C '$APP_DIR'" 2>&1 | tee -a "$LOG" || fail
 
-          echo "===== 2) 清理构建缓存（彻底清掉，保证每次都完整重建）====="
-          run_remote "docker builder prune -af; docker image prune -af; df -h /" 2>&1 | tee -a "$LOG" || true
+          echo "===== 2) 登录 GHCR（令牌经 stdin 传入，不出现在进程列表）====="
+          printf '%s' "$GHCR_TOKEN" | remote_stdin "docker login ghcr.io -u '$GHCR_USER' --password-stdin" 2>&1 | tee -a "$LOG" || fail
 
-          echo "===== 3) 构建镜像（保留旧容器，构建失败不影响线上）====="
-          if ! run_remote "cd '$APP_DIR' && bash -s" <<'REMOTE' 2>&1 | tee -a "$LOG"
-          set -e
-          echo "--- env 检查 ---"
-          grep -q '^DATABASE_URL=' .env.production && echo "DATABASE_URL present"
-          grep -q '^DOMAIN=' .env.production && echo "DOMAIN present"
-          echo "--- disk before ---"; df -h / | tail -2; free -m | head -2
-          echo "--- docker compose build (no-cache) ---"
-          docker compose --env-file .env.production build --no-cache --progress=plain
-          REMOTE
-          then
-            echo "===== 构建失败，收集现场 =====" | tee -a "$LOG"
-            run_remote "cd '$APP_DIR' && (docker compose --env-file .env.production logs --no-color --tail=100 app || true); echo '--- dmesg ---'; dmesg 2>/dev/null | tail -15 || true; echo '--- mem ---'; free -m; echo '--- disk ---'; df -h /" 2>&1 | tee -a "$LOG" || true
-            fail
-          fi
+          echo "===== 3) 拉取镜像 ${IMAGE}:${IMAGE_TAG} ====="
+          # 先 pull 再 up：pull 失败时旧容器继续服务，不会中断线上
+          remote "cd '$APP_DIR' && APP_IMAGE_TAG='$IMAGE_TAG' docker compose --env-file .env.production pull app" 2>&1 | tee -a "$LOG" || fail
 
-          echo "===== 4) 切换容器 ====="
-          # 新镜像 build --no-cache 确保代码全新，up 时必须 force-recreate 所有容器（app + caddy）
-          # 让它们重新拉起并加载新镜像。Caddyfile 通过 bind mount 挂入容器，
-          # 上传前会先清空再解压，文件 inode 变化，运行中的 caddy 容器仍指向被删除的旧 inode，
-          # 因此必须 --force-recreate caddy，让它重新绑定新文件。
-          run_remote "cd '$APP_DIR' && docker compose --env-file .env.production up -d --remove-orphans --force-recreate && sleep 5 && docker compose ps" 2>&1 | tee -a "$LOG" || fail
+          echo "===== 4) 切换容器（--no-build：源站不做任何构建）====="
+          remote "cd '$APP_DIR' && APP_IMAGE_TAG='$IMAGE_TAG' docker compose --env-file .env.production up -d --no-build --remove-orphans --force-recreate app && sleep 5 && docker compose ps" 2>&1 | tee -a "$LOG" || fail
 
-          echo "===== 5) 预热图片优化缓存 ====="
-          # /_next/image 首次请求要现场压缩（1 vCPU 下大图可达数秒），首访者会明显感到图片"迟到"。
-          # 这里在容器内直接按首图 srcset 的常见宽度预生成 avif，让真实访客命中缓存。
-          # 缓存目录已通过 next_img_cache 卷持久化，后续部署同类图片也无需重压。
-          run_remote "cd '$APP_DIR' && bash -s" <<'REMOTE' 2>&1 | tee -a "$LOG" || true
+          echo "===== 5) 清理：退出 GHCR 登录 + 清理悬空镜像 ====="
+          remote "docker logout ghcr.io >/dev/null 2>&1 || true; docker image prune -f | tail -1" 2>&1 | tee -a "$LOG" || true
+
+          echo "===== 6) 预热图片优化缓存 ====="
+          # 首访 /_next/image 需现场压缩（1 核下单张可达数秒），部署后按首页 srcset 常见宽度预生成
+          remote "cd '$APP_DIR' && bash -s" <<'REMOTE' 2>&1 | tee -a "$LOG" || true
           docker compose --env-file .env.production exec -T app node -e '
-          const widths = [640, 828, 1080, 1200, 1920, 2048];
+          const widths = [640, 828, 1080];
           const base = "http://127.0.0.1:3000";
           const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
           (async () => {
             let html = null;
-            for (let i = 0; i < 30 && html === null; i++) {
+            for (let i = 0; i < 20 && html === null; i++) {
               try {
                 const res = await fetch(base + "/", { headers: { "user-agent": "Mozilla/5.0 Chrome/131" } });
                 if (res.ok) html = await res.text();
@@ -173,9 +190,8 @@ jobs:
             let n = 0, bad = 0;
             for (const s of srcs) {
               for (const w of widths) {
-                const u = base + "/_next/image?url=" + s + "&w=" + w + "&q=75";
                 try {
-                  const r = await fetch(u, { headers: { accept: "image/avif,image/webp,*/*" } });
+                  const r = await fetch(base + "/_next/image?url=" + s + "&w=" + w + "&q=75", { headers: { accept: "image/avif,image/webp,*/*" } });
                   await r.arrayBuffer();
                   if (r.status !== 200) bad++;
                   n++;
@@ -187,24 +203,16 @@ jobs:
           '
           REMOTE
 
-      - name: Verify HTTP 200
-        if: steps.changes.outputs.skip != 'true'
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-        run: |
-          # http 端口正常会 308 跳转到 https；200/301/308 均视为存活。
+          echo "===== 7) 健康检查（源站本机执行，不受 Cloudflare 白名单/防火墙影响）====="
+          ok=0
           for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://${DEPLOY_HOST}/" || echo 000)
-            echo "attempt $i -> HTTP $code"
+            code=$(remote "docker exec app-app-1 node -e \"fetch('http://127.0.0.1:3000/').then(r=>console.log(r.status)).catch(()=>console.log('000'))\"" 2>/dev/null | tail -1 || echo 000)
+            echo "attempt $i -> $code"
             case "$code" in
-              200|301|308) ok=1; break ;;
+              200) ok=1; break ;;
             esac
             sleep 10
           done
-          if [ "${ok:-0}" != "1" ]; then
-            echo "::error title=Health check failed::站点 5 分钟内未返回 200/301/308，请查看上一步日志尾部"
-            exit 1
-          fi
-          # DEPLOY_HOST 是源站地址，源站 443 仅供 Cloudflare 回源，直连可能 000，仅作参考
-          https_code=$(curl -s -k -o /dev/null -w '%{http_code}' --max-time 10 "https://${DEPLOY_HOST}/" || echo 000)
-          echo "https(origin) -> $https_code（仅参考）"
+          [ "$ok" = "1" ] || fail
+
+          echo "===== 8) 部署完成：$(date -u +%FT%TZ) 镜像 ${IMAGE}:${IMAGE_TAG} ====="
