@@ -1,0 +1,2 @@
+# Shell 脚本在 Linux 源站执行，禁止 Windows 换行（否则报 $'\r': command not found）
+*.sh text eol=lf
