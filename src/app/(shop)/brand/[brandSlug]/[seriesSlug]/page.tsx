@@ -13,6 +13,7 @@ import {
   isBaseQuoteRow,
   filterPricedRows,
   applyPopupMediaAccess,
+  sortPricedFirst,
 } from "@/lib/db/products/shared";
 import { isMember } from "@/lib/auth";
 import { ProductPriceTable } from "@/components/ProductPriceTable";
@@ -271,19 +272,19 @@ async function buildSeriesPageData(
   const popupByModel = new Map<string, ReturnType<typeof resolvePopupFields>>();
   for (const [model, rows] of byModel) {
     popupByModel.set(model, resolvePopupFields(rows));
+    let picked: typeof rows;
     if (!compareEnabled) {
-      displayModelPrices.push(
-        ...rows.filter((mp) => isBaseQuoteRow(mp) && mp.sellPrice.toNumber() > 0)
-      );
-      continue;
+      // Run Compare 关闭：只展示产品表 base 行；0 价同样保留（前台显示 RFQ）
+      picked = rows.filter(isBaseQuoteRow);
+    } else {
+      // 价格表 0 价行不参与比价，全部为 0 时回退产品表 base 行
+      const priceRows = filterPricedRows(rows.filter((mp) => !isBaseQuoteRow(mp)));
+      picked =
+        priceRows.length > 0 ? pickComparisonRows(priceRows) : rows.filter(isBaseQuoteRow);
     }
-    // 价格表 0 价行不参与比价，全部为 0 时回退产品表 base 行
-    const priceRows = filterPricedRows(rows.filter((mp) => !isBaseQuoteRow(mp)));
-    displayModelPrices.push(
-      ...(priceRows.length > 0
-        ? pickComparisonRows(priceRows)
-        : rows.filter((mp) => isBaseQuoteRow(mp) && mp.sellPrice.toNumber() > 0))
-    );
+    // 兜底：无价格型号也必须展示（ListPrice 显示 RFQ），不能整条丢弃导致系列页 404
+    if (picked.length === 0) picked = rows.slice(0, 1);
+    displayModelPrices.push(...picked);
   }
 
   // 兜底：如果仍无 ModelPrice 且无 Product → 404（由页面层转 404）
@@ -350,7 +351,12 @@ async function buildSeriesPageData(
       }),
   ];
 
-  return { displaySeriesName, displaySeriesDesc, products: mappedProducts };
+  // 展示排序：有价格型号在前，无价格（RFQ）型号排在之后；两段内部保持原有顺序
+  return {
+    displaySeriesName,
+    displaySeriesDesc,
+    products: sortPricedFirst(mappedProducts),
+  };
 }
 
 /** 系列页数据整体走 Data Cache：仅 catalog / price-compare 变更时失效，其余请求不再串行查库 */

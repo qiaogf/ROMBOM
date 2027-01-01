@@ -17,6 +17,7 @@ import {
   resolvePopupFields,
   isBaseQuoteRow,
   filterPricedRows,
+  sortPricedFirst,
 } from "./shared";
 import { slugify, toNumber } from "../types";
 
@@ -292,9 +293,9 @@ async function getFlatPriceTableGroupsByCategorySlugUncached(
       displayMP.push(...picked);
       continue;
     }
-    // 兜底：既无价格表行也无 base 行时，取一条有价行
-    const anyPriced = rows.filter((r) => toNumber(r.sellPrice) > 0);
-    if (anyPriced.length > 0) displayMP.push(anyPriced[0]);
+    // 兜底：既无价格表行也无 base 行时，取该型号任意一条行——
+    // 无价格型号同样必须展示（ListPrice 显示 RFQ）
+    if (picked.length === 0 && rows.length > 0) displayMP.push(rows[0]);
   }
   filteredMP = displayMP;
 
@@ -392,6 +393,8 @@ async function getFlatPriceTableGroupsByCategorySlugUncached(
       if (!prev || (prev.price === 0 && p.price > 0)) seen.set(key, p);
     }
     g.products = Array.from(seen.values());
+    // 组内排序：有价格在前、RFQ 在后（段内保持原有型号顺序）
+    g.products = sortPricedFirst(g.products);
   }
 
   // 排序：正常品牌分组（0）→ (Others) 末尾（1），同级保持 SQL 排序顺序（品牌字母序）

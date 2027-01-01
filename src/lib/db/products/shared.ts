@@ -143,6 +143,20 @@ export function applyPopupMediaAccess(
 }
 
 /**
+ * 分组内排序：有价格的行排前，无价格（前台显示 RFQ）的行排后；
+ * 两段内部保持传入顺序（原展示逻辑不变，稳定分区，不打乱 sortOrder / 型号序）。
+ */
+export function sortPricedFirst<T extends { price: number }>(products: T[]): T[] {
+  const priced: T[] = [];
+  const rfq: T[] = [];
+  for (const p of products) {
+    if (p.price > 0) priced.push(p);
+    else rfq.push(p);
+  }
+  return rfq.length > 0 ? [...priced, ...rfq] : products;
+}
+
+/**
  * 纯内存分组：将一个 (categoryId, brandId) 组合的查询结果合并为系列分组。
  * 无 DB 访问，供单组合版与多品牌批量版共用。
  *
@@ -233,9 +247,10 @@ function buildSeriesGroups(
         const priceRows = filterPricedRows(mps.filter((mp) => !isBaseQuoteRow(mp)));
         displayMps = priceRows.length > 0 ? pickComparisonRows(priceRows) : mps.filter(isBaseQuoteRow);
       }
-      // 兜底：既无价格表行也无产品表 base 行时，取一条有价行
+      // 兜底：既无价格表行也无 base 行时，取该型号任意一条行——
+      // 无价格型号同样必须展示（ListPrice 显示 RFQ），不能整条丢弃
       if (displayMps.length === 0) {
-        displayMps = mps.filter((mp) => toNumber(mp.sellPrice) > 0).slice(0, 1);
+        displayMps = mps.slice(0, 1);
       }
       if (displayMps.length === 0) continue;
 
@@ -272,6 +287,11 @@ function buildSeriesGroups(
         });
       }
     }
+  }
+
+  // 组内排序：有价格在前、RFQ 在后（段内保持原有系列 / 型号顺序）
+  for (const g of groups) {
+    g.products = sortPricedFirst(g.products);
   }
 
   return groups;

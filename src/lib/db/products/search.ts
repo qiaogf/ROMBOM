@@ -6,7 +6,7 @@ import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import type { Product, SeriesGroup } from "../types";
 import { toNumber } from "../types";
-import { pickComparisonRows, resolvePopupFields, isBaseQuoteRow, filterPricedRows } from "./shared";
+import { pickComparisonRows, resolvePopupFields, isBaseQuoteRow, filterPricedRows, sortPricedFirst } from "./shared";
 import { isPriceCompareEnabled } from "@/lib/price-compare";
 
 /** 单次搜索最多取回的型号行数（防止关键字过宽打爆内存） */
@@ -95,10 +95,12 @@ async function searchUncached(trimmed: string): Promise<SeriesGroup[]> {
       const popup = resolvePopupFields(modelRows);
       // 价格表 0 价行不参与比价，全部为 0 时回退产品表 base 行
       const priceRows = filterPricedRows(modelRows.filter((row) => !isBaseQuoteRow(row)));
-      const displayRows =
+      const displayRowsInit =
         compareEnabled && priceRows.length > 0
           ? pickComparisonRows(priceRows)
           : modelRows.filter(isBaseQuoteRow);
+      // 无价格型号同样展示（ListPrice 显示 RFQ），不整条丢弃
+      const displayRows = displayRowsInit.length > 0 ? displayRowsInit : modelRows.slice(0, 1);
       for (const row of displayRows) {
         products.push({
           id: row.modelPriceId,
@@ -134,7 +136,8 @@ async function searchUncached(trimmed: string): Promise<SeriesGroup[]> {
       seriesName: group.seriesName,
       seriesSlug: group.seriesSlug,
       seriesDesc: null,
-      products,
+      // 有价格在前、RFQ 在后（段内保持原有顺序）
+      products: sortPricedFirst(products),
     });
   }
 
