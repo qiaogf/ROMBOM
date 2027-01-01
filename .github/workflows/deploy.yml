@@ -32,8 +32,13 @@ jobs:
 
       # 预渲染 313 个商品页需要连 Neon，缺 secret 直接失败（避免部署出坏镜像）
       - name: Validate build secrets
+        env:
+          DB_URL: ${{ secrets.DATABASE_URL }}
+          APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
         run: |
-          if [ -z "${{ secrets.DATABASE_URL }}" ]; then
+          # 用 warning 注解暴露「哪些 secret 已配置」，便于在公开页面上排查（不输出任何值）
+          echo "::warning title=secret-check::DATABASE_URL=$( [ -n "$DB_URL" ] && echo set || echo empty ),NEXT_PUBLIC_APP_URL=$( [ -n "$APP_URL" ] && echo set || echo empty )"
+          if [ -z "$DB_URL" ]; then
             echo "::error title=缺少 secret::请在仓库 Settings → Secrets 添加 DATABASE_URL（Neon 直连串，sslmode=require）"
             exit 1
           fi
@@ -86,6 +91,7 @@ jobs:
           DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
         run: |
           set -e
+          echo "::warning title=secret-check::DEPLOY_HOST=$( [ -n "${{ secrets.DEPLOY_HOST }}" ] && echo set || echo empty ),DEPLOY_KEY=$( [ -n "${{ secrets.DEPLOY_KEY }}" ] && echo set || echo empty ),DEPLOY_PASSWORD=$( [ -n "${{ secrets.DEPLOY_PASSWORD }}" ] && echo set || echo empty )"
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           HOST="${{ secrets.DEPLOY_HOST }}"
           ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
