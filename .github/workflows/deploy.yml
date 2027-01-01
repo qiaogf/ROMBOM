@@ -25,6 +25,8 @@ jobs:
   build:
     name: Build image (GitHub runner)
     runs-on: ubuntu-latest
+    # 构建所需的 DATABASE_URL / NEXT_PUBLIC_APP_URL 配在 Production 环境下
+    environment: Production
     timeout-minutes: 40
     steps:
       - name: Checkout
@@ -79,6 +81,7 @@ jobs:
     name: Deploy (pull on server)
     needs: build
     runs-on: ubuntu-latest
+    environment: Production
     timeout-minutes: 25
     steps:
       - name: Checkout (compose / Caddyfile)
