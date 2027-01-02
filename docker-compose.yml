@@ -24,9 +24,11 @@ services:
         DATABASE_URL: ${DATABASE_URL}
         NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
     restart: unless-stopped
-    # === 资源硬限制：防 Next.js build / OOM 吃爆整机 ===
+    # === 资源硬限制：防 Next.js / 图片优化吃爆整机 CPU 与内存 ===
+    # 源站是 1 核机器，cgroups 层面再压一道：容器最多用 75% 单核，
+    # 与 systemd 的 docker.service CPUQuota=75% 形成双层上限，避免触发 Vultr 滥用检测
     mem_limit: 1g
-    cpus: "1.0"
+    cpus: "0.75"
     env_file:
       - .env.production
     volumes:
